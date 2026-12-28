@@ -1,0 +1,38 @@
+{
+  "version": 0,
+  "name": "workshop",
+  "description": "From an idea to merged code. The board owns the ideas and the cards, and asks every other neuron.",
+  "neurons": [
+    { "id": "ideas", "description": "Something you want.", "source": true },
+    { "id": "moves", "description": "What you did to a card on the board.", "source": true },
+    { "id": "watch", "description": "What the observer of the run saw: a call that failed, or room for the next card.", "source": true },
+    { "id": "board", "description": "Owns the ideas and the cards, and decides what happens next. One card is worked on at a time.", "serve": ["node", "../src/neurons.mjs", "board"], "env": ["WORKSHOP"], "maxHops": 80 },
+    { "id": "plan", "description": "Turns an idea into small cards, or asks you a question first. It only reads.", "serve": ["node", "../src/neurons.mjs", "plan"], "env": ["WORKSHOP", "HOME", "USER", "TMPDIR", "ANTHROPIC_API_KEY"], "timeout": 1200000 },
+    { "id": "bench", "description": "Gives a card its own branch and folder, cut from the project branch.", "serve": ["node", "../src/neurons.mjs", "bench"], "env": ["WORKSHOP", "HOME", "USER", "TMPDIR"], "timeout": 660000 },
+    { "id": "build", "description": "The factory's build, a network inside this one: tests first and locked, then the code, then a check.", "network": "BUILD_NETWORK", "effect": true, "timeout": 5400000, "maxInflight": 1 },
+    { "id": "review", "description": "The pull request reviewer, a network inside this one: one question for each risky part of the change.", "network": "review.network.json", "timeout": 3600000, "maxInflight": 1 },
+    { "id": "approve", "description": "You: may this be merged into the project branch?", "human": true, "timeout": 86400000 },
+    { "id": "help", "description": "You: a planner's question, or a card that is stuck.", "human": true, "timeout": 86400000 },
+    { "id": "land", "description": "Merges the reviewed commit into the project branch, if the tests pass on the merged code. Never main.", "serve": ["node", "../src/neurons.mjs", "land"], "env": ["WORKSHOP", "HOME", "USER", "TMPDIR"], "effect": true, "timeout": 1200000 },
+    { "id": "stop", "description": "Takes a card's newest signal, so that a review or a question about it ends.", "run": ["cat"] }
+  ],
+  "links": [
+    { "from": "ideas", "to": "board" },
+    { "from": "moves", "to": "board" },
+    { "from": "watch", "to": "board" },
+    { "from": "board", "to": "plan" },
+    { "from": "plan", "to": "board" },
+    { "from": "board", "to": "bench" },
+    { "from": "bench", "to": "build" },
+    { "from": "build", "to": "board" },
+    { "from": "board", "to": "review" },
+    { "from": "review", "to": "board" },
+    { "from": "board", "to": "approve" },
+    { "from": "approve", "to": "board" },
+    { "from": "board", "to": "help" },
+    { "from": "help", "to": "board" },
+    { "from": "board", "to": "land" },
+    { "from": "land", "to": "board" },
+    { "from": "board", "to": "stop" }
+  ]
+}

@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The workshop</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f4f3ef; --col: #e9e7e0; --card: #fff; --ink: #1d1f1e; --soft: #5c605d; --line: #d3d0c6; --mark: #0b6e5a; --on: #fff; --warn: #a3410f; --add: #1c6b3a; --del: #a02c2c; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #121413; --col: #1b1e1c; --card: #262a28; --ink: #ecefec; --soft: #a3aaa5; --line: #383d3a; --mark: #5fd0b3; --on: #0c1512; --warn: #f2a273; --add: #7fd69b; --del: #f39a9a; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, sans-serif; }
+  header, #you { padding: 14px 20px 0; }
+  h1 { font-size: 20px; margin: 0; }
+  h2 { font-size: 14px; margin: 0 0 8px; }
+  p { margin: 4px 0; }
+  .soft { color: var(--soft); font-size: 13px; }
+  button, input, textarea { font: inherit; color: inherit; }
+  button { background: var(--card); border: 1px solid var(--line); border-radius: 7px; padding: 5px 11px; min-height: 34px; cursor: pointer; }
+  button:hover { border-color: var(--mark); }
+  button.go { background: var(--mark); border-color: var(--mark); color: var(--on); }
+  :focus-visible { outline: 2px solid var(--mark); outline-offset: 2px; }
+  #idea { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  #idea input { flex: 1 1 260px; }
+  input, textarea { width: 100%; background: var(--card); border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; }
+  #said { min-height: 1.4em; color: var(--warn); font-size: 14px; }
+  .ask { background: var(--card); border: 2px solid var(--mark); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; max-width: 900px; overflow-wrap: anywhere; }
+  .ask.stuck { border-color: var(--warn); }
+  .ask ul { margin: 6px 0; padding-left: 18px; font-size: 14px; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  #cols { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(180px, 1fr); gap: 8px; overflow-x: auto; padding: 14px 20px 20px; }
+  .col { background: var(--col); border-radius: 10px; padding: 10px; min-height: 220px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; margin-bottom: 8px; overflow-wrap: anywhere; }
+  .card .row button { font-size: 13px; padding: 3px 9px; min-height: 30px; }
+  .card.busy { border-color: var(--mark); }
+  dialog { width: min(900px, calc(100vw - 32px)); max-height: 86vh; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); padding: 18px; }
+  dialog::backdrop { background: rgb(0 0 0 / .45); }
+  dialog label { display: block; margin-bottom: 12px; font-size: 14px; }
+  dialog input, dialog textarea { background: var(--bg); margin-top: 4px; }
+  pre { margin: 0 0 12px; padding: 10px; background: var(--bg); border-radius: 8px; overflow: auto; max-height: 62vh; font: 13px/1.5 ui-monospace, monospace; }
+  .plus { color: var(--add); } .minus { color: var(--del); } .at { color: var(--soft); }
+</style>
+</head>
+<body>
+<header>
+  <h1>The workshop</h1>
+  <p class="soft" id="where"></p>
+  <form id="idea"><input name="text" aria-label="Your idea" placeholder="What do you want? For example: let friends split a bill" maxlength="4000"><button class="go">Plan it</button><button type="button" id="add">Write a card yourself</button></form>
+  <div id="said" role="status"></div>
+</header>
+<section id="you" aria-label="Waiting for you"></section>
+<main id="cols"></main>
+<dialog id="form"><form method="dialog">
+  <h2 id="ftitle"></h2>
+  <label>Title <input name="title" required maxlength="120"></label>
+  <label>What to change <textarea name="text" rows="5"></textarea></label>
+  <label>How to tell that it is done, one check a line <textarea name="checks" rows="4"></textarea></label>
+  <div class="row"><button class="go" value="save">Save</button><button value="no" formnovalidate>Close</button></div>
+</form></dialog>
+<dialog id="diff"><h2 id="dtitle"></h2><pre id="dtext" tabindex="0"></pre><form method="dialog"><button>Close</button></form></dialog>
+<dialog id="back"><form method="dialog">
+  <h2>Send it back</h2>
+  <label>What should be different? <textarea name="note" rows="4" required></textarea></label>
+  <div class="row"><button class="go" value="send">Send it back</button><button value="no" formnovalidate>Close</button></div>
+</form></dialog>
+<script>
+const T = new URLSearchParams(location.search).get('t');
+const $ = (id) => document.getElementById(id);
+const COLUMNS = [['Backlog', 'you pick'], ['Ready', 'waiting its turn'], ['Building', 'one at a time'], ['Review', ''], ['Approve', 'waits for you'], ['Stuck', 'waits for you'], ['Done', 'merged']];
+const DOING = { Building: 'tests, then code, then a check', Review: 'being reviewed', Landing: 'being merged', Done: 'merged', Dropped: 'dropped' };
+let view = { cards: [], ideas: [] };
+
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(Boolean)); return e; };
+const say = (t) => { $('said').textContent = t; };
+async function act(body) {
+  say('');
+  try {
+    const r = await (await fetch(`do?t=${T}`, { method: 'POST', body: JSON.stringify(body) })).json();
+    if (!r.ok) say(r.why);
+    return r.ok;
+  } catch { say('The workshop is closed.'); return false; }
+}
+const button = (spot, text, onclick, cls = '') => { const b = el('button', { type: 'button', textContent: text, onclick, className: cls }); b.dataset.spot = `${spot} ${text}`; return b; };
+const columnOf = (c) => ({ Landing: 'Approve', Dropped: 'Done' })[c.column] ?? c.column;
+
+async function showDiff(c) {
+  const text = await (await fetch(`diff?t=${T}&id=${c.id}`)).text();
+  $('dtitle').textContent = `What ${c.id} changes`;
+  $('dtext').replaceChildren(...text.split('\n').map((l) => el('span', { textContent: `${l}\n`, className: /^(\+\+\+|---|diff|index|@@)/.test(l) ? 'at' : l[0] === '+' ? 'plus' : l[0] === '-' ? 'minus' : '' })));
+  $('diff').showModal();
+}
+function sendBack(c) {
+  const f = $('back').querySelector('form');
+  f.elements.note.value = '';
+  $('back').returnValue = '';
+  $('back').onclose = () => { if ($('back').returnValue === 'send') act({ do: 'redo', id: c.id, note: f.elements.note.value }); };
+  $('back').showModal();
+}
+function form(c) {
+  const f = $('form').querySelector('form');
+  $('ftitle').textContent = c ? `Edit ${c.id}` : 'A new card';
+  f.elements.title.value = c?.title ?? '';
+  f.elements.text.value = c?.text ?? '';
+  f.elements.checks.value = (c?.checks ?? []).join('\n');
+  $('form').returnValue = '';
+  $('form').onclose = () => { if ($('form').returnValue === 'save') act({ do: c ? 'edit' : 'add', id: c?.id, title: f.elements.title.value, text: f.elements.text.value, checks: f.elements.checks.value }); };
+  $('form').showModal();
+}
+
+function drawAsk(it) {
+  const { why, notes, buttons } = it.ask;
+  const row = el('div', { className: 'row' }, ...buttons.map(([id, label], n) => button(it.id, label, () => act({ do: 'choose', id: it.id, option: id }), n === 0 && it.column !== 'Asking' ? 'go' : '')));
+  if (it.changed) row.append(button(it.id, 'See the change', () => showDiff(it)));
+  if (it.redo) row.append(button(it.id, 'Send it back, and say why', () => sendBack(it)));
+  return el('div', { className: `ask${it.column === 'Stuck' ? ' stuck' : ''}` }, el('b', { textContent: it.title }), el('span', { className: 'soft', textContent: `  ${it.id}` }), el('p', { textContent: why }), notes?.length ? el('ul', {}, ...notes.map((n) => el('li', { textContent: n }))) : null, row);
+}
+function drawCard(c) {
+  const row = el('div', { className: 'row' });
+  const move = (text, what, more) => row.append(button(c.id, text, () => act({ do: what, id: c.id, ...more })));
+  if (['Backlog', 'Dropped'].includes(c.column)) move('Start it', 'ready');
+  if (c.column === 'Ready') { move('Sooner', 'priority', { priority: c.priority + 1 }); move('Not yet', 'back'); }
+  if (['Backlog', 'Ready'].includes(c.column)) row.append(button(c.id, 'Edit', () => form(c)));
+  if (c.column === 'Backlog') move('Drop', 'drop');
+  if (['Building', 'Review'].includes(c.column) && !c.wish) move('Stop', 'back');
+  if (c.column === 'Done') row.append(button(c.id, 'See the change', () => showDiff(c)));
+  const facts = [c.id, c.from && c.from !== 'you' ? `from ${c.from}` : '', c.tries > 1 ? `try ${c.tries}` : '', c.usd ? `$${c.usd.toFixed(2)} of $${c.limit.toFixed(2)}` : '', c.wish ? 'stops when this build is over' : DOING[c.column], c.branch].filter(Boolean);
+  return el('div', { className: `card${['Building', 'Review', 'Landing'].includes(c.column) ? ' busy' : ''}` },
+    el('b', { textContent: c.title }), el('p', { className: 'soft', textContent: facts.join(' · ') }),
+    c.why && !c.ask ? el('p', { className: 'soft', textContent: c.why }) : null, row.childNodes.length ? row : null);
+}
+function draw() {
+  // Drawing again must not take the keyboard away from the button it is on.
+  const spot = document.activeElement?.dataset?.spot, left = $('cols').scrollLeft;
+  $('where').textContent = view.project ? `${view.note ? `${view.note} ` : ''}Finished cards go into the branch "${view.branch}" of ${view.project}. It never touches main, and never pushes.` : '';
+  const planning = view.ideas.filter((i) => i.column === 'Planning');
+  $('you').replaceChildren(...[...view.ideas, ...view.cards].filter((x) => x.ask).map(drawAsk), ...planning.map((i) => el('p', { className: 'soft', textContent: `Being planned: ${i.title}` })));
+  $('cols').replaceChildren(...COLUMNS.map(([name, rule]) => {
+    const cards = view.cards.filter((c) => columnOf(c) === name).sort((a, b) => (['Backlog', 'Ready'].includes(name) ? b.priority - a.priority : 0) || a.since - b.since);
+    return el('section', { className: 'col', ariaLabel: name }, el('h2', {}, `${name} ${cards.length || ''} `, el('small', { className: 'soft', textContent: rule })), ...cards.map(drawCard));
+  }));
+  $('cols').scrollLeft = left;
+  if (spot) [...document.querySelectorAll('[data-spot]')].find((b) => b.dataset.spot === spot)?.focus({ preventScroll: true });
+}
+$('add').onclick = () => form(null);
+$('idea').onsubmit = async (e) => { e.preventDefault(); const box = e.target.elements.text; if (await act({ do: 'idea', text: box.value })) box.value = ''; };
+const events = new EventSource(`events?t=${T}`);
+events.onmessage = (e) => { view = JSON.parse(e.data); if (view.over) say('The workshop is closed.'); draw(); };
+events.onerror = () => say('The workshop is closed.');
+draw();
+</script>
+</body>
+</html>

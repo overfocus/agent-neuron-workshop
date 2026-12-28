@@ -1,0 +1,57 @@
+# agent-neuron-workshop
+
+Say what you want, and get it as small, tested, reviewed changes, each merged only when you say yes. The whole of it is one
+[agent-neuron](https://github.com/overfocus/agent-neuron) network that joins up four things that existed apart: a planner, a
+board, [a factory's build](https://github.com/overfocus/agent-neuron-factory) and
+[a reviewer](https://github.com/overfocus/agent-neuron-pr).
+
+```text
+your idea ─> plan ─> cards ─> you pick ─> build ─> review ─> you approve ─> project branch
+               │       ▲                   ▲          │            │
+          a question   └── small findings  └──────────┴─ sent back ┘
+            for you
+```
+
+**So far it runs only with scripted agents, on a made-up project.** They answer from a script and their costs are pretend.
+The rest is real: git, the branches, the locked tests, the reviewer's rules and the merges. No model has been asked anything.
+
+## Try it
+
+It needs Node 22, git, `neuron-engine` v0.22.1 or later, and the factory and the reviewer checked out beside this repo.
+
+```sh
+npm run demo -- --open       # a page: you decide. Try the idea "let friends split a bill"
+npm run demo -- --headless   # a scripted person decides, about 15 seconds
+npm run check
+```
+
+In the demo the reviewer sends one card back, and another gets stuck because its builder changed a locked test.
+
+## How it works
+
+| Step | What happens |
+|---|---|
+| **Plan** | Reads the project and makes at most eight small cards, each with its own checks. It may ask you a question first |
+| **Board** | Keeps the cards in a file, starts the most urgent one that you made ready, and decides every next step |
+| **Build** | The factory's network, inside this one. One agent writes the tests and they are locked, another writes the code, a third checks it |
+| **Review** | The reviewer's network, inside this one. Each risky part of the change gets a question of its own |
+| **Approve** | You see the change and what was found. Merge it, send it back in your own words, or drop it |
+| **Land** | Merges it in a folder of its own, runs the tests on the merged code, and only then moves the project branch |
+
+- **Your `main` is safe.** Finished cards go into a branch called `workshop`. Nothing is pushed, and your own checkout is left alone.
+- **One card at a time,** so each starts from what the last one left. A stuck card lets the next one go ahead.
+- **It stops and asks** after three builds of a card, or when the card has cost $5.
+- **A small finding is not lost.** Once the card is merged, it comes back as a card of its own.
+- **You can close it.** Open it again, and questions are asked again; a build that was cut off waits for you as a stuck card.
+
+The rules are in [`src/board.mjs`](src/board.mjs), and the network in [`network/workshop.network.json`](network/workshop.network.json).
+
+## Limits
+
+- **The spending limit is looked at between steps.** One step can go past it, by up to that step's own cap in the factory.
+  What a step cost that failed is not counted.
+- **A build cannot be stopped halfway.** "Stop" waits until it is over.
+- **The planner's cost is counted apart** and has no limit but its own cap.
+- **Folders of failed and dropped cards stay,** as branches in your repo and folders in the workshop's, until you remove them.
+- **The agents are not in a sandbox.** They are held to a list of tools, as in the factory.
+- The page opens on this computer only.

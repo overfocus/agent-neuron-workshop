@@ -1,0 +1,13 @@
+{
+  "name": "agent-neuron-workshop",
+  "version": "0.0.0",
+  "private": true,
+  "description": "From an idea to merged code, as one agent-neuron network: plan, board, build, review, and your yes.",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "check": "node --test --test-concurrency=4 test/*.test.mjs",
+    "demo": "node bin/demo.mjs"
+  }
+}
