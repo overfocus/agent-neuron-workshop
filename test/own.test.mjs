@@ -114,6 +114,7 @@ test('it runs by itself, and is closed from anywhere', { timeout: 40_000 }, asyn
   const o = await cli('open', repo, '--limit', '2');
   assert.equal(o.code, 0, o.text);
   assert.match(o.text, /may spend \$2\.00[\s\S]*runs by itself/);
+  assert.doesNotMatch(o.text, /Ctrl-C/);
   assert.match((await cli('list')).text, /project\n +http:\/\/127\.0\.0\.1/);
   assert.match((await cli('open', repo)).text, /open already/);
   // The command that started it is over, and it answers.
