@@ -2,17 +2,18 @@
 // The scripted agents: a program that is called as `claude` is, and answers from a script. Free, and the same every time.
 // What it writes is real: the files, the commits, and the tests that then fail or pass. Its costs are pretend.
 //
+// Its first argument is how slow it is, 1 being for people to watch.
 // It knows three cards of the made-up project (demo/project). For any other card it writes a placeholder.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-const args = process.argv.slice(2);
-const opt = (f) => args[args.indexOf(f) + 1];
+const [pace, ...args] = process.argv.slice(2);
+const opt = (f) => (args.includes(f) ? args[args.indexOf(f) + 1] : undefined);
 const git = (...a) => execFileSync('git', a, { encoding: 'utf8' }).trim();
 const write = (file, text) => { mkdirSync(dirname(file) || '.', { recursive: true }); writeFileSync(file, text); };
 const commit = (message) => { git('add', '-A'); git('commit', '-q', '-m', message); };
-const wait = (ms) => new Promise((r) => setTimeout(r, ms * Number(process.env.WORKSHOP_PACE ?? 1)));
+const wait = (ms) => new Promise((r) => setTimeout(r, ms * Number(pace)));
 const head = "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\n";
 
 const SPLIT = `/** Each person's share of a bill, in cents. The first ones pay the cents that are left over. */
@@ -93,5 +94,6 @@ if (args.includes('--system-prompt')) {
   const job = /^## Your (?:stage|job): (\w+)/m.exec(prompt)[1];
   const task = job === 'plan' ? undefined : JSON.parse(prompt.slice(prompt.indexOf('The task, as it reaches you:\n\n') + 30));
   await wait({ plan: 2000, tests: 2000, build: 3500, verify: 1500 }[job]);
-  answer(JOBS[job](prompt, task), { plan: 0.1, tests: 0.2, build: 0.3, verify: 0.1 }[job]);
+  // As the real one does, a resumed session reports its whole cost.
+  answer(JOBS[job](prompt, task), (task?.totals?.[opt('--resume')] ?? 0) + { plan: 0.1, tests: 0.2, build: 0.3, verify: 0.1 }[job]);
 }

@@ -12,8 +12,9 @@ your idea ─> plan ─> cards ─> you pick ─> build ─> review ─> you app
             for you
 ```
 
-**So far it runs only with scripted agents, on a made-up project.** They answer from a script and their costs are pretend.
-The rest is real: git, the branches, the locked tests, the reviewer's rules and the merges. No model has been asked anything.
+**So far it has run only with scripted agents, on a made-up project.** They answer from a script and their costs are pretend.
+The rest is real: git, the branches, the locked tests, the reviewer's rules and the merges. It can run with Claude, but has
+not yet.
 
 ## Try it
 
@@ -23,6 +24,9 @@ It needs Node 22, git, `neuron-engine` v0.22.1 or later, and the factory and the
 npm run demo -- --open       # a page: you decide. Try the idea "let friends split a bill"
 npm run demo -- --headless   # a scripted person decides, about 15 seconds
 npm run check
+
+# Real agents, on your Claude account, on the same made-up project: at most $3 in all
+npm run demo -- --with claude --limit 3 --open
 ```
 
 In the demo the reviewer sends one card back, and another gets stuck because its builder changed a locked test.
@@ -40,18 +44,36 @@ In the demo the reviewer sends one card back, and another gets stuck because its
 
 - **Your `main` is safe.** Finished cards go into a branch called `workshop`. Nothing is pushed, and your own checkout is left alone.
 - **One card at a time,** so each starts from what the last one left. A stuck card lets the next one go ahead.
-- **It stops and asks** after three builds of a card, or when the card has cost $5.
+- **It stops and asks** after three builds of a card, or when the card reaches its limit, $3 unless you say otherwise.
 - **A small finding is not lost.** Once the card is merged, it comes back as a card of its own.
 - **You can close it.** Open it again, and questions are asked again; a build that was cut off waits for you as a stuck card.
+
+## What it may spend
+
+The factory lets one build cost $10, and the reviewer has no cap. So here every call of an agent goes through
+[`agents/capped.mjs`](agents/capped.mjs), which gives it a lower cap and a cheaper model:
+
+| Call | Cap | |
+|---|---|---|
+| Planning | $0.50 | |
+| Writing the tests | $1.00 | |
+| Writing the code | $1.50 | each build |
+| The check | $0.50 | each build |
+| One reviewer | $0.25 | up to seven for a review |
+
+They are in [`agents/caps.json`](agents/caps.json). A call never gets more than what its card has left, or what the whole
+workshop has left if you gave it a limit. The money is set aside before the call starts, so reviewers who are asked at the
+same time cannot spend it twice. A call that dies without saying what it cost counts as its whole cap.
 
 The rules are in [`src/board.mjs`](src/board.mjs), and the network in [`network/workshop.network.json`](network/workshop.network.json).
 
 ## Limits
 
-- **The spending limit is looked at between steps.** One step can go past it, by up to that step's own cap in the factory.
-  What a step cost that failed is not counted.
+- **A limit can be passed by one reply.** Claude Code looks at its cap after each reply, so the last one can go over it. The
+  costs are its own estimates, not your bill.
+- **A build that runs out of money starts again from nothing.** What it did so far is kept on its branch, and not used.
 - **A build cannot be stopped halfway.** "Stop" waits until it is over.
-- **The planner's cost is counted apart** and has no limit but its own cap.
+- **Planning is not part of a card's limit,** only of the workshop's, if you gave it one.
 - **Folders of failed and dropped cards stay,** as branches in your repo and folders in the workshop's, until you remove them.
 - **The agents are not in a sandbox.** They are held to a list of tools, as in the factory.
 - The page opens on this computer only.

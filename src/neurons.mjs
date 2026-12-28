@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { join } from 'node:path';
 import readline from 'node:readline';
 import { createBoard } from './board.mjs';
+import { spent } from './purse.mjs';
 import { change, claude, git, install, run, serve } from './siblings.mjs';
 
 const W = JSON.parse(process.env.WORKSHOP);
@@ -19,7 +20,7 @@ const has = (branch) => tried(() => git(W.repo, 'rev-parse', '--verify', '-q', `
 function board() {
   const file = join(W.home, 'board.json');
   const state = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { next: 1, cards: {}, ideas: {} };
-  const decide = createBoard({ state, tries: W.tries, limit: W.limit, now: Date.now });
+  const decide = createBoard({ state, tries: W.tries, limit: W.limit, spent: (id) => spent(W.home, id), now: Date.now });
   const say = (m) => process.stdout.write(`${JSON.stringify(m)}\n`);
   save(file, state);
   readline.createInterface({ input: process.stdin }).on('line', (l) => {
@@ -58,7 +59,7 @@ ${JSON.stringify({ idea, answers }, null, 2)}
     if (existsSync(dir)) git(dir, 'checkout', '-q', '--detach', W.branch);
     else git(W.repo, 'worktree', 'add', '-q', '--detach', dir, W.branch);
     const j = await claude('plan', { prompt, schema: PLAN, tools: 'read', settings: W.plan, cwd: dir });
-    return { payload: { card, question: j.question, options: j.options, cards: j.cards, usd: j._cost } };
+    return { payload: { card, question: j.question, options: j.options, cards: j.cards } };
   },
 
   /** The card's folder, on the branch name the factory uses for it. Work of an earlier try is moved aside, never deleted. */

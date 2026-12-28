@@ -4,6 +4,8 @@
 //     is still open. A build and a merge are effects: they are never cut, so a wish to stop one waits until it is over.
 //   - A card has a `turn`, one more each time it is sent anywhere. An answer about an older turn is late, and is dropped.
 //   - One card at a time, from its build until it is merged or stuck. So each card starts from what the last one left.
+import { LEAST } from './purse.mjs';
+
 const BUSY = ['Building', 'Review', 'Approve', 'Landing'];
 const MAX_CARDS = 8;
 const MAX_QUESTIONS = 3;
@@ -19,19 +21,20 @@ export function due({ cards }) {
   return all.filter((c) => c.column === 'Ready').sort((a, b) => b.priority - a.priority || a.since - b.since)[0];
 }
 export const underWay = ({ cards, ideas }) => [...Object.values(cards).filter((c) => [...BUSY, 'Stuck'].includes(c.column)), ...Object.values(ideas).filter((i) => ['Planning', 'Asking'].includes(i.column))];
-/** What a card has cost, as Claude Code counts it. */
-export const cost = (c) => (c.past ?? 0) + (c.task?.costUsd ?? 0) + (c.reviewUsd ?? 0);
 
 /**
  * @param {object} o
  * @param {{next: number, cards: object, ideas: object}} o.state  changed in place
  * @param {number} o.tries  builds a card may have before it asks you
  * @param {number} o.limit  dollars a card may cost before it asks you
+ * @param {(id: string) => number} o.spent  dollars a card has cost so far (purse.mjs)
  * @param {() => number} o.now
  * @returns {(payload: any) => object | null}
  */
-export function createBoard({ state, tries, limit, now }) {
+export function createBoard({ state, tries, limit, spent, now }) {
   const { cards, ideas } = state;
+  const cost = (c) => spent(c.id);
+  const over = (c) => c.limit - cost(c) < LEAST;
   const find = (id) => cards[id] ?? ideas[id];
 
   function add({ title, text, checks, priority }, from) {
@@ -57,18 +60,17 @@ export function createBoard({ state, tries, limit, now }) {
   const leave = (c, column) => send(c, column, 'stop', {});
 
   function stuck(c, why, notes = []) {
-    const spent = cost(c) >= c.limit;
     return ask(c, 'Stuck', 'help', why, notes, [
-      ...(spent ? [['more', `Let it cost ${dollars(limit)} more`]] : []),
-      ...(!spent && c.task && !c.task.stopped ? [['on', c.at === 'review' ? 'Review it again' : 'Go on with it']] : []),
-      ...(spent ? [] : [['again', 'Start it again from nothing']]),
+      ...(over(c) ? [['more', `Let it cost ${dollars(limit)} more`]] : []),
+      ...(!over(c) && c.task && !c.task.stopped ? [['on', c.at === 'review' ? 'Review it again' : 'Go on with it']] : []),
+      ...(over(c) ? [] : [['again', 'Start it again from nothing']]),
       ['drop', 'Drop the card'],
     ]);
   }
 
   function build(c) {
     c.at = 'build';
-    if (cost(c) >= c.limit) return stuck(c, `It has cost ${dollars(cost(c))}, and its limit is ${dollars(c.limit)}.`);
+    if (over(c)) return stuck(c, `It has cost ${dollars(cost(c))}, and its limit is ${dollars(c.limit)}.`);
     if (c.tries >= tries) return stuck(c, `It was built ${c.tries} times and is still not right.`, c.task?.findings);
     c.tries += 1;
     return send(c, 'Building', 'bench', c.task ?? {
@@ -77,12 +79,12 @@ export function createBoard({ state, tries, limit, now }) {
     }, c.why);
   }
   function fresh(c) {
-    Object.assign(c, { why: c.task ? 'Started again from nothing.' : '', past: cost(c), reviewUsd: 0, task: undefined, review: undefined, tries: 0 });
+    Object.assign(c, { why: c.task ? 'Started again from nothing.' : '', task: undefined, review: undefined, tries: 0 });
     return build(c);
   }
   function review(c) {
     c.at = 'review';
-    if (cost(c) >= c.limit) return stuck(c, `It has cost ${dollars(cost(c))}, and its limit is ${dollars(c.limit)}.`);
+    if (over(c)) return stuck(c, `It has cost ${dollars(cost(c))}, and its limit is ${dollars(c.limit)}.`);
     return send(c, 'Review', 'review', { branch: c.task.branch, commit: c.task.commit });
   }
   function redo(c, findings, why) {
@@ -103,7 +105,6 @@ export function createBoard({ state, tries, limit, now }) {
     return review(c);
   }
   function reviewed(c, r) {
-    c.reviewUsd = (c.reviewUsd ?? 0) + r.usd;
     c.review = r;
     if (r.touched.length && r.unchecked.length && r.touched.every((d) => r.unchecked.includes(d) || r.skipped.includes(d))) return stuck(c, 'No reviewer gave an answer, so it was not reviewed.');
     const open = r.findings.filter((f) => f.stands !== false);
@@ -129,7 +130,6 @@ export function createBoard({ state, tries, limit, now }) {
     return send(i, 'Planning', 'plan', { idea: i.title, answers: i.answers });
   }
   function planned(i, p) {
-    i.usd = (i.usd ?? 0) + (p.usd ?? 0);
     if (p.question && i.answers.length < MAX_QUESTIONS) {
       i.question = line(p.question, 400);
       i.options = lines(p.options, 4);

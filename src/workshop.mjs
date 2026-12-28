@@ -1,12 +1,13 @@
 // A workshop that is open: one live run of the network on one project, and what a page or a test can do with it.
 import { spawn } from 'node:child_process';
-import { closeSync, mkdirSync, openSync, readFileSync, readSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, mkdirSync, openSync, readFileSync, readSync, rmSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { due, underWay } from './board.mjs';
 import { answer, seat, state as desk } from './desk.mjs';
 import { BUILD_NETWORK, REVIEW_NETWORK, engine, git } from './siblings.mjs';
+import { spent } from './purse.mjs';
 import { createWatch } from './watch.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -56,16 +57,25 @@ function tail(file) {
  * @param {string} o.repo      a checkout of the project
  * @param {string} o.home      a folder of ours: the board, the cards' folders, the run
  * @param {string} [o.branch]  the project branch, made from what is checked out if there is none
- * @param {string} o.agents    a folder with the `claude` to run. Step 1 has only the scripted one, and this keeps it so.
+ * @param {string[]} o.claude  the command that is asked. It has no default, so that nobody pays for Claude by accident.
  * @param {number} [o.tries] @param {number} [o.limit]  see board.mjs
+ * @param {number} [o.total]   dollars for everything together, planning included; without it only the cards have a limit
  */
-export async function openWorkshop({ repo, home, branch = 'workshop', agents, tries = 3, limit = 5 }) {
-  if (!agents) throw new Error('the workshop runs with scripted agents only: name their folder in `agents`');
+export async function openWorkshop({ repo, home, branch = 'workshop', claude, tries = 3, limit = 3, total }) {
+  if (!claude?.length) throw new Error('say which `claude` to run: the scripted one, or the real one, which costs money');
   if (['main', 'master'].includes(branch)) throw new Error(`the project branch cannot be ${branch}`);
   repo = git(repo, 'rev-parse', '--show-toplevel');
   mkdirSync(join(home, 'work'), { recursive: true });
   home = resolve(home);
   try { git(repo, 'rev-parse', '--verify', '-q', `refs/heads/${branch}`); } catch { git(repo, 'branch', branch); }
+
+  // The only `claude` on the networks' PATH is ours, which keeps to the limits and then runs the one that was asked for.
+  const agents = join(home, 'agents');
+  mkdirSync(agents, { recursive: true });
+  writeFileSync(join(agents, 'config.json'), JSON.stringify({ home, claude, total }));
+  const quote = (s) => `'${s.replaceAll("'", `'\\''`)}'`;
+  writeFileSync(join(agents, 'claude'), `#!/bin/sh\nexec ${[process.execPath, join(HERE, '../agents/capped.mjs'), join(agents, 'config.json')].map(quote).join(' ')} "$@"\n`);
+  chmodSync(join(agents, 'claude'), 0o755);
 
   const stream = join(home, 'stream.jsonl');
   const inside = join(home, 'inside.jsonl');
@@ -73,7 +83,7 @@ export async function openWorkshop({ repo, home, branch = 'workshop', agents, tr
   const plan = { model: 'sonnet', effort: 'medium', maxBudgetUsd: 1, stallMs: 300_000 };
   const child = spawn(engine(), ['run', networks(home), '--inputs', '-', '--stream', stream, '--inspect', 'build', '--inspect', 'review', '--inspect-stream', inside], {
     cwd: home,
-    env: { ...process.env, PATH: `${resolve(agents)}${delimiter}${process.env.PATH}`, FACTORY_AGENT: 'claude', FACTORY_OPEN_PR: '', PR_ASK: '', WORKSHOP: JSON.stringify({ repo, home, branch, tries, limit, plan }) },
+    env: { ...process.env, PATH: `${agents}${delimiter}${process.env.PATH}`, FACTORY_AGENT: 'claude', FACTORY_OPEN_PR: '', PR_ASK: '', WORKSHOP: JSON.stringify({ repo, home, branch, tries, limit, plan }) },
     stdio: ['pipe', 'ignore', 'pipe'],
   });
   child.stdin.on('error', () => {}); // it ended first: `closed` says so
@@ -115,7 +125,9 @@ export async function openWorkshop({ repo, home, branch = 'workshop', agents, tr
   }, 100);
 
   return {
-    repo, home, branch, state, events, closed,
+    repo, home, branch, total, state,
+    spent: (id) => spent(home, id),
+    events, closed,
     get over() { return over; },
     log: () => log,
     idea: (text) => send('ideas', { idea: text }),

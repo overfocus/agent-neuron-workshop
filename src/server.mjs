@@ -3,7 +3,6 @@
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import http from 'node:http';
-import { cost } from './board.mjs';
 
 const PAGE = new URL('page.html', import.meta.url);
 
@@ -15,11 +14,11 @@ export async function servePage(w, { port = 0, note = '' } = {}) {
   const view = () => {
     const { cards, ideas } = w.state();
     return JSON.stringify({
-      project: w.repo.split('/').at(-1), branch: w.branch, note, over: w.over,
+      project: w.repo.split('/').at(-1), branch: w.branch, note, over: w.over, usd: w.spent(), total: w.total,
       ideas: Object.values(ideas).map(({ id, title, column, why, asking }) => ({ id, title, column, why, ask: column === 'Asking' ? asking : undefined })),
       cards: Object.values(cards).map((c) => ({
         id: c.id, title: c.title, text: c.text, checks: c.checks, priority: c.priority, column: c.column, why: c.why, tries: c.tries, since: c.since,
-        usd: cost(c), limit: c.limit, from: c.from, wish: c.wish, branch: c.column === 'Done' ? w.branch : c.task?.branch, changed: Boolean(c.commit ?? c.task?.commit),
+        usd: w.spent(c.id), limit: c.limit, from: c.from, wish: c.wish, branch: c.column === 'Done' ? w.branch : c.task?.branch, changed: Boolean(c.commit ?? c.task?.commit),
         redo: Boolean(c.task && !c.task.stopped), ask: ['Approve', 'Stuck'].includes(c.column) ? c.asking : undefined,
       })),
     });

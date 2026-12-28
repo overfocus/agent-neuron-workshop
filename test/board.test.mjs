@@ -3,17 +3,18 @@ import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { createBoard, due } from '../src/board.mjs';
 
-let state, board;
+let state, board, usd;
 const card = () => state.cards.c1;
 const about = (it = card()) => ({ id: it.id, turn: it.turn });
 const press = (what, it = card()) => board(`${what} (${it.id}#${it.turn})`);
-const built = (more = {}) => board({ card: about(), id: 'c1', branch: 'feat/factory-c1', commit: 'abc', costUsd: 1, verified: { passed: true, checks: ['it works'] }, ...more });
-const reviewed = (findings = [], more = {}) => board({ card: about(), review: { findings, touched: ['errors'], unchecked: [], skipped: [], rest: [], usd: 0.5, ...more } });
+const built = (more = {}) => board({ card: about(), id: 'c1', branch: 'feat/factory-c1', commit: 'abc', verified: { passed: true, checks: ['it works'] }, ...more });
+const reviewed = (findings = [], more = {}) => board({ card: about(), review: { findings, touched: ['errors'], unchecked: [], skipped: [], rest: [], ...more } });
 const finding = (serious) => ({ door: 'errors', path: 'a.mjs', at: 3, text: 'catch {}', problem: 'It hides an error.', serious });
 
 beforeEach(() => {
   state = { next: 1, cards: {}, ideas: {} };
-  board = createBoard({ state, tries: 3, limit: 5, now: () => 1 });
+  usd = 1;
+  board = createBoard({ state, tries: 3, limit: 5, spent: () => usd, now: () => 1 });
   board({ add: { title: 'A card', text: 'Do it', checks: ['it works'] } });
 });
 const start = () => { board({ move: 'c1', do: 'ready' }); return board({ next: true }); };
@@ -59,16 +60,16 @@ test('a card that is still not right after three builds asks a person', () => {
   assert.deepEqual(press('on').to, ['bench']);
 });
 
-test('a card at its spending limit asks a person, and what was spent is not forgotten', () => {
+test('a card at its spending limit asks a person before the next call', () => {
   start();
-  assert.deepEqual(built({ costUsd: 5 }).to, ['help']);
-  assert.match(card().why, /\$5\.00/);
+  usd = 4.97; // too little is left for another call
+  assert.deepEqual(built().to, ['help']);
+  assert.match(card().why, /\$4\.97/);
   assert.deepEqual(card().asking.buttons.map(([id]) => id), ['more', 'drop']);
   assert.deepEqual(press('more').to, ['review']);
   assert.equal(card().limit, 10);
   board({ lost: about(), code: 'inner', neuron: 'review' });
   assert.equal(press('again').to[0], 'bench');
-  assert.equal(card().past, 5);
 });
 
 test('a review nobody answered is not a pass', () => {
@@ -117,9 +118,9 @@ test('an unanswered question is asked again', () => {
 test('an idea may be answered with a question; the answer goes back to the planner', () => {
   assert.deepEqual(board({ idea: 'Something' }).to, ['plan']);
   const idea = state.ideas.i2;
-  assert.deepEqual(board({ card: about(idea), question: 'Which?', options: ['This', 'That'], cards: [], usd: 0.1 }).to, ['help']);
+  assert.deepEqual(board({ card: about(idea), question: 'Which?', options: ['This', 'That'], cards: [] }).to, ['help']);
   assert.deepEqual(press('option1', idea).payload.answers, [{ question: 'Which?', answer: 'That' }]);
-  board({ card: about(idea), question: '', options: [], cards: [{ title: 'One' }, { title: 'Two' }], usd: 0.1 });
+  board({ card: about(idea), question: '', options: [], cards: [{ title: 'One' }, { title: 'Two' }] });
   assert.equal(idea.column, 'Planned');
   assert.ok(state.cards.c3.priority > state.cards.c4.priority);
 });
