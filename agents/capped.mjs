@@ -29,6 +29,8 @@ const mine = take(home, { who: card?.id ?? 'plan', job, cap: cap.usd, limit: car
 if (!mine.id) refuse(mine.why);
 set('--max-budget-usd', String(mine.cap));
 set('--model', cap.model);
+// The factory lets its agents write files and not delete them, and does not tell them.
+if (['tests', 'build'].includes(job)) set('--append-system-prompt', 'You can create and change files here, but the permissions do not let you delete, move or rename one. So never make a temporary file in this project, not even to try something: any file that is left uncommitted makes your work unusable. If the task needs a file deleted, say so in your answer.');
 
 const child = spawn(claude[0], [...claude.slice(1), ...args], { stdio: ['inherit', 'pipe', 'inherit'] });
 for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, () => child.kill(s));

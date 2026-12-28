@@ -95,6 +95,9 @@ The rules are in [`src/board.mjs`](src/board.mjs), and the network in [`network/
 
 - **A limit can be passed by one reply.** Claude Code looks at its cap after each reply, so the last one can go over it. The
   costs are its own estimates, not your bill.
+- **Agents cannot delete a file.** The factory lets them write files, not remove them. One left a temporary file behind, and its
+  tests could not be used. They are told now not to make one. If it happens again, the stuck card offers to keep its tests: the
+  file is moved to `left/` in the workshop's folder, and the tests are checked again before they are locked.
 - **A build that runs out of money starts again from nothing.** What it did so far is kept on its branch, and not used.
 - **A build cannot be stopped halfway.** "Stop" waits until it is over.
 - **Planning is not part of a card's limit,** only of the workshop's, if you gave it one.

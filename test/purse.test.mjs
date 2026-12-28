@@ -44,9 +44,10 @@ test('a resumed session is not counted twice', (t) => {
 
 test("the factory's higher cap and model are replaced, and the reviewer gets a cap", async (t) => {
   const h = home(t);
-  assert.deepEqual((await call(h, { args: BUILD })).args.slice(2), ['--model', 'sonnet', '--max-budget-usd', '1.5']);
+  assert.deepEqual((await call(h, { args: BUILD })).args.slice(2, 6), ['--model', 'sonnet', '--max-budget-usd', '1.5']);
   assert.deepEqual((await call(h, { args: ['-p', '--system-prompt', 'You review'] })).args.slice(3), ['--max-budget-usd', '0.25', '--model', 'sonnet']);
-  near(spent(h, 'c1'), 0.2);
+  assert.match((await call(h, { args: BUILD })).args.at(-1), /never make a temporary file/);
+  near(spent(h, 'c1'), 0.3);
 });
 
 test('six reviewers at once cannot spend more than what is left', async (t) => {

@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // One neuron of the workshop: `node neurons.mjs <name>`. WORKSHOP is a JSON object: { repo, branch, home, tries, limit, plan }.
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import readline from 'node:readline';
 import { createBoard } from './board.mjs';
 import { spent } from './purse.mjs';
-import { change, claude, git, install, run, serve } from './siblings.mjs';
+import { change, claude, git, install, lock, problemWith, run, serve } from './siblings.mjs';
 
 const W = JSON.parse(process.env.WORKSHOP);
 const object = (properties) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
@@ -40,6 +40,33 @@ function board() {
   }).on('close', () => process.exit(0));
 }
 
+const TEST_FILE = /(^|\/)(tests?|__tests__|specs?|e2e)\/|[._-](test|spec)\.[^/]+$/i;
+
+/**
+ * Tests that were committed and could not be locked: files left lying about are moved out of the project, and then the
+ * factory's own rules decide. With `tests` in the task, the factory goes straight to the code.
+ */
+async function keep({ keep: _, ...task }) {
+  const { id, worktree } = task;
+  const left = git(worktree, 'ls-files', '--others', '--exclude-standard', '-z').split('\0').filter(Boolean);
+  let n = 1;
+  while (existsSync(join(W.home, 'left', `${id}-${n}`))) n++;
+  for (const file of left) {
+    const to = join(W.home, 'left', `${id}-${n}`, file);
+    mkdirSync(dirname(to), { recursive: true });
+    renameSync(join(worktree, file), to);
+  }
+  const before = git(worktree, 'merge-base', 'HEAD', `refs/heads/${W.branch}`);
+  const files = git(worktree, 'diff', '--name-only', '--no-renames', '-z', before, 'HEAD').split('\0').filter(Boolean);
+  // Nobody says any more which files are tests, so only what is plainly one is locked.
+  const other = files.filter((f) => !TEST_FILE.test(f));
+  if (other.length) throw new Error(`its tests cannot be kept, because it also changed ${other.join(', ')}`);
+  const said = { files, command: ['npm', 'test'] };
+  const problem = await problemWith(worktree, before, said);
+  if (problem) throw new Error(`its tests cannot be kept: ${problem}`);
+  return { ...task, tests: lock(worktree, before, said), leftovers: [], log: [...task.log.filter((l) => !l.startsWith('stopped: ')), `tests: kept from a try that stopped: ${files.join(', ')}`] };
+}
+
 const NEURONS = {
   async plan({ card, idea, answers }) {
     const prompt = `## Your job: plan
@@ -64,7 +91,7 @@ ${JSON.stringify({ idea, answers }, null, 2)}
 
   /** The card's folder, on the branch name the factory uses for it. Work of an earlier try is moved aside, never deleted. */
   async bench(task) {
-    if (task.worktree && existsSync(task.worktree)) return { payload: task };
+    if (task.worktree && existsSync(task.worktree)) return { payload: task.keep ? await keep(task) : task };
     const branch = `feat/factory-${task.id}`;
     const dir = join(W.home, 'work', task.id);
     if (has(branch) || existsSync(dir)) {

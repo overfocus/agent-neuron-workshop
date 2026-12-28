@@ -59,8 +59,12 @@ const JOBS = {
   },
   tests(prompt, t) {
     const [file, text] = known(t).test;
-    write(file, text);
-    commit(`Tests: ${t.ask.split('\n')[0]}`);
+    if (!t.testsProblem) {
+      write(file, text);
+      commit(`Tests: ${t.ask.split('\n')[0]}`);
+    }
+    // As a real one did: it made a file to try its tests with, and was not allowed to delete it.
+    if (t.ask.startsWith('Leave a file behind')) write('src/leftover.mjs', '// only for trying the tests\n');
     return { summary: 'scripted tests', files: [file], command: ['node', '--test', file] };
   },
   build(prompt, t) {

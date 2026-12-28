@@ -59,10 +59,14 @@ export function createBoard({ state, tries, limit, spent, now }) {
   /** Leave the work: whatever is open under the card's key ends. */
   const leave = (c, column) => send(c, column, 'stop', {});
 
+  /** The factory stopped at the tests because it could not lock them. They may be there all the same. */
+  const unlocked = (t) => Boolean(t?.stopped && t.worktree && !t.tests && /^the tests could not be locked/.test(t.why));
+
   function stuck(c, why, notes = []) {
     return ask(c, 'Stuck', 'help', why, notes, [
       ...(over(c) ? [['more', `Let it cost ${dollars(limit)} more`]] : []),
       ...(!over(c) && c.task && !c.task.stopped ? [['on', c.at === 'review' ? 'Review it again' : 'Go on with it']] : []),
+      ...(!over(c) && unlocked(c.task) ? [['keep', 'Keep its tests and write the code']] : []),
       ...(over(c) ? [] : [['again', 'Start it again from nothing']]),
       ['drop', 'Drop the card'],
     ]);
@@ -153,6 +157,12 @@ export function createBoard({ state, tries, limit, spent, now }) {
     if (what === 'more') it.limit += limit;
     it.tries = 0;
     if (what === 'again') return fresh(it);
+    if (what === 'keep' && unlocked(it.task)) {
+      const { stopped, why, ...task } = it.task;
+      it.task = { ...task, keep: true };
+      it.why = '';
+      return build(it);
+    }
     if (it.at === 'review') return review(it);
     return it.task?.stopped ? fresh(it) : build(it);
   }
@@ -160,7 +170,7 @@ export function createBoard({ state, tries, limit, spent, now }) {
   function lost(it, { code, neuron, message }) {
     const why = code === 'closed' ? 'The workshop was closed while this was under way.' : `The step "${neuron}" did not finish: ${line(message, 400) || code}`;
     if (['Approve', 'Stuck', 'Asking'].includes(it.column)) {
-      if (code !== 'quiet') return askAgain(it);
+      if (code !== 'quiet') return it.column === 'Stuck' ? stuck(it, it.asking.why, it.asking.notes) : askAgain(it);
       return it.column === 'Approve' ? stuck(it, 'You closed the question without an answer.') : rest(it, ideas[it.id] ? 'Dropped' : 'Backlog', 'You closed the question without an answer.');
     }
     if (ideas[it.id]) return ask(it, 'Asking', 'help', why, [], [['again', 'Ask the planner again'], ['drop', 'Drop the idea']]);

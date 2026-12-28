@@ -10,6 +10,6 @@ export const REVIEW_NETWORK = join(BESIDE, 'agent-neuron-pr/network/pr.network.j
 
 export { serve } from '../../agent-neuron-factory/factory/serve.mjs';
 export { claude } from '../../agent-neuron-factory/factory/claude.mjs';
-export { git, install, run } from '../../agent-neuron-factory/factory/lock.mjs';
+export { git, install, lock, problemWith, run } from '../../agent-neuron-factory/factory/lock.mjs';
 export { change } from '../../agent-neuron-pr/lib/change.mjs';
 export { engine } from '../../agent-neuron-pr/lib/review.mjs';

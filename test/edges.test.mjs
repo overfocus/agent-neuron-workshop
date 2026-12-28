@@ -46,6 +46,24 @@ test('it does not move a branch that is checked out, nor merge what fails with t
   assert.ok(!existsSync(join(s.at.home, 'work/merge')));
 });
 
+test('tests that cannot be locked because of a file left behind are kept, not paid for again', { timeout: 60_000 }, async (t) => {
+  const s = await open(t);
+  const id = await s.start('Leave a file behind');
+  await s.gets(id, 'Stuck');
+  assert.match(s.card(id).why, /not committed:\s+\?\? src\/leftover\.mjs/);
+  assert.deepEqual(s.card(id).asking.buttons.map(([b]) => b), ['keep', 'again', 'drop']);
+  // A workshop that was closed on such a card offers it too.
+  await s.w.close();
+  s.w = await openWorkshop(s.at);
+  const asked = s.w.spent(id);
+  assert.ok(await until(async () => (await s.w.choose(id, 'keep')).ok));
+  await s.gets(id, 'Approve');
+  assert.ok(s.w.spent(id) - asked < 0.6, 'the tests were written again');
+  assert.deepEqual(s.card(id).task.tests.files, [`test/${id}.test.mjs`]);
+  assert.ok(!s.w.diff(id).includes('leftover'));
+  assert.ok(existsSync(join(s.at.home, 'left', `${id}-1`, 'src/leftover.mjs')));
+});
+
 test('an agent that dies leaves a stuck card, not a silent one', { timeout: 60_000 }, async (t) => {
   const s = await open(t, { claude: ['/bin/sh', '-c', 'echo "not signed in" >&2; exit 1'] });
   const id = await s.start('Say what each person owes');
