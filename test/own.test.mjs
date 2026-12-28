@@ -2,11 +2,12 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { agent, choose, models } from '../src/models.mjs';
+import { agent, choose, models, offers } from '../src/models.mjs';
 import { spent } from '../src/purse.mjs';
 import { scripted, until } from '../src/scripted.mjs';
 import { open } from './open.mjs';
@@ -28,9 +29,25 @@ test('a name is a model of Claude Code, or an agent and its model', (t) => {
   const o = agent('ollama:qwen3:8b', file);
   assert.deepEqual([o.by, o.model, o.free, o.env.ANTHROPIC_BASE_URL], ['ollama', 'qwen3:8b', true, 'http://127.0.0.1:11434']);
   assert.throws(() => agent('nobody:x', file), /no agent "nobody"/);
+  assert.deepEqual(agent('claude:us.anthropic.some-v1:0', file).model, 'us.anthropic.some-v1:0');
+  assert.equal(agent('ollama:hf.co/someone/some-model+x:Q4_K_M', file).model, 'hf.co/someone/some-model+x:Q4_K_M');
+  assert.throws(() => agent('two words', file), /not the name of a model/);
   assert.throws(() => agent('--dangerously', file), /not the name of a model/);
+  assert.throws(() => agent('openrouter:qwen/qwen3-coder', file), /needs a key/);
+  writeFileSync(file, '{"openrouter": {"key": "made-up"}}');
+  assert.deepEqual(agent('openrouter:qwen/qwen3-coder', file).env, { ANTHROPIC_BASE_URL: 'https://openrouter.ai/api', ANTHROPIC_API_KEY: '', ANTHROPIC_AUTH_TOKEN: 'made-up' });
   writeFileSync(file, '{"mine": {"command": "one string"}}');
   assert.throws(() => agent('mine:x', file), /not a list of words/);
+});
+
+test('what can be chosen is offered: Claude, yours, and what Ollama has', async (t) => {
+  const file = join(temp(t), 'agents.json');
+  writeFileSync(file, '{"mine": {"command": ["x"], "models": ["big", "small"]}, "broken": {"models": ["y"]}}');
+  const server = http.createServer((q, r) => r.end(q.url === '/api/tags' ? '{"models":[{"name":"qwen3:8b"}]}' : '{"data":[{"id":"openai/gpt-oss-20b"}]}'));
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  t.after(() => server.close());
+  assert.deepEqual(await offers(file, { ollama: server.address().port, lmstudio: server.address().port }), ['haiku', 'sonnet', 'opus', 'mine:big', 'mine:small', 'ollama:qwen3:8b', 'lmstudio:openai/gpt-oss-20b']);
+  assert.deepEqual(await offers(join(file, 'none'), { ollama: 1, lmstudio: 1 }), ['haiku', 'sonnet', 'opus']);
 });
 
 test('a job can be given to another model, and back', (t) => {
@@ -101,7 +118,8 @@ test('it runs by itself, and is closed from anywhere', { timeout: 40_000 }, asyn
   assert.match((await cli('open', repo)).text, /open already/);
   // The command that started it is over, and it answers.
   const u = new URL(/http:\S+/.exec(o.text)[0]);
-  const act = async (b) => (await fetch(`${u.origin}/do${u.search}`, { method: 'POST', body: JSON.stringify(b) })).json();
+  // A refusal is an answer like any other, so a program that expects a 200 gets to read why.
+  const act = async (b) => { const r = await fetch(`${u.origin}/do${u.search}`, { method: 'POST', body: JSON.stringify(b) }); assert.equal(r.status, 200); return r.json(); };
   assert.deepEqual(await act({ do: 'idea', text: 'let friends split a bill' }), { ok: true });
   assert.match((await act({ do: 'model', job: 'build', who: 'nobody:x' })).why, /no agent/);
   const home = join(dir, '.agent-neuron-workshop/projects', readdirSync(join(dir, '.agent-neuron-workshop/projects'))[0]);

@@ -11,15 +11,20 @@ export async function servePage(w, { port = 0, note = '' } = {}) {
   const token = randomBytes(16).toString('hex');
   const watchers = new Set();
   let last = '';
+  let offers = [];
+  // Looked at again now and then, so a model that is pulled meanwhile turns up.
+  const look = async () => { offers = await w.offers(); };
+  await look();
+  const looking = setInterval(look, 10_000);
   const view = () => {
     const { cards, ideas } = w.state();
     return JSON.stringify({
-      project: w.repo.split('/').at(-1), branch: w.branch, note, over: w.over, usd: w.spent(), total: w.total, models: w.models(),
+      project: w.repo.split('/').at(-1), branch: w.branch, note, over: w.over, usd: w.spent(), total: w.total, models: w.models(), offers,
       ideas: Object.values(ideas).map(({ id, title, column, why, asking }) => ({ id, title, column, why, ask: column === 'Asking' ? asking : undefined })),
       cards: Object.values(cards).map((c) => ({
         id: c.id, title: c.title, text: c.text, checks: c.checks, priority: c.priority, column: c.column, why: c.why, tries: c.tries, since: c.since,
         usd: w.spent(c.id), limit: c.limit, from: c.from, wish: c.wish, branch: c.column === 'Done' ? w.branch : c.task?.branch, changed: Boolean(c.commit ?? c.task?.commit),
-        redo: Boolean(c.task && !c.task.stopped), ask: ['Approve', 'Stuck'].includes(c.column) ? c.asking : undefined,
+        redo: ['Approve', 'Stuck'].includes(c.column) && Boolean(c.task && !c.task.stopped), ask: ['Approve', 'Stuck'].includes(c.column) ? c.asking : undefined,
       })),
     });
   };
@@ -37,7 +42,9 @@ export async function servePage(w, { port = 0, note = '' } = {}) {
     else if (p.do === 'edit') w.edit({ id: p.id, title: p.title, text: p.text, checks: lines(p.checks) });
     else if (p.do === 'choose') return w.choose(p.id, p.option);
     else if (['ready', 'back', 'drop', 'redo', 'priority'].includes(p.do)) w.move(p.id, p.do, { note: p.note, priority: p.priority });
-    else if (p.do === 'model') w.give(p.job, String(p.who ?? '').trim());
+    else if (p.do === 'model') {
+      try { w.give(p.job, String(p.who ?? '').trim()); } catch (e) { return { ok: false, why: e.message }; }
+    }
     else if (p.do === 'close') {
       const busy = Object.values(w.state().cards).find((c) => ['Building', 'Review', 'Landing'].includes(c.column));
       if (busy && !p.now) return { ok: false, why: `${busy.id} is being worked on, and what it did so far would be lost` };
@@ -79,6 +86,6 @@ export async function servePage(w, { port = 0, note = '' } = {}) {
   }, 150);
   return {
     url: `http://127.0.0.1:${server.address().port}/?t=${token}`,
-    close() { clearInterval(timer); server.closeAllConnections(); server.close(); },
+    close() { clearInterval(timer); clearInterval(looking); server.closeAllConnections(); server.close(); },
   };
 }

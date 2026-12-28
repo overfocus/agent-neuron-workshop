@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { due, underWay } from './board.mjs';
 import { answer, seat, state as desk } from './desk.mjs';
 import { BUILD_NETWORK, REVIEW_NETWORK, engine, git } from './siblings.mjs';
-import { AGENTS, choose as give, models } from './models.mjs';
+import { AGENTS, choose as give, models, offers } from './models.mjs';
 import { spent } from './purse.mjs';
 import { createWatch } from './watch.mjs';
 
@@ -133,6 +133,7 @@ export async function openWorkshop({ repo, home, branch = 'workshop', claude, tr
     get over() { return over; },
     log: () => log,
     models: () => models(home),
+    offers: () => offers(theirs),
     /** Another model for a job, from its next call on. */
     give: (job, who) => give(home, job, who, theirs),
     idea: (text) => send('ideas', { idea: text }),
