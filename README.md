@@ -12,9 +12,10 @@ your idea ─> plan ─> cards ─> you pick ─> build ─> review ─> you app
             for you
 ```
 
-**So far it has run only with scripted agents, on a made-up project.** They answer from a script and their costs are pretend.
-The rest is real: git, the branches, the locked tests, the reviewer's rules and the merges. It can run with Claude, but has
-not yet.
+**It has built one real card.** On 2026-12-28 Claude Sonnet planned, tested, wrote, checked and reviewed one small function in
+the demo's made-up project, for $0.65 in all, and a person merged it. It passed the first time, and one reviewer was asked. So
+a card that is sent back, gets stuck or runs out of money has only been seen with the scripted agents. They answer from a script, and
+their costs are pretend; everything else in the demo is real: git, the locked tests, the reviewer's rules and the merges.
 
 ## Try it
 
