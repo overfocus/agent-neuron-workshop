@@ -32,6 +32,29 @@ npm run demo -- --with claude --limit 3 --open
 
 In the demo the reviewer sends one card back, and another gets stuck because its builder changed a locked test.
 
+## On a project of yours
+
+```sh
+node bin/workshop.mjs ~/code/my-project --limit 3 --open   # agents may spend $3 until you close it
+node bin/workshop.mjs ~/code/my-project --open             # look, write cards, merge: no agent is asked
+```
+
+Ctrl-C closes it, and the same command goes on where it was. It keeps its board and the cards' folders in
+`~/.agent-neuron-workshop/projects`, not in your project. In your repository it makes branches: `workshop`, and one for each card.
+
+The factory runs a card's tests only through `npm` or `node`. A project in another language needs a `package.json` whose
+`test` script runs its tests, such as `"test": "cargo test"`, and tests in files of their own, because those files are locked.
+
+### For a program that wants to drive it
+
+While a workshop is open, `open.json` in its folder holds the page's address, with its token. What the page uses is all there is:
+
+| Request | What it does |
+|---|---|
+| `GET /events` | The whole board as JSON, again after every change (server-sent events) |
+| `POST /do` | One action, as JSON: `idea`, `add`, `edit`, `ready`, `back`, `drop`, `redo`, `priority` or `choose` |
+| `GET /diff?id=c2` | What a card changes, as text |
+
 ## How it works
 
 | Step | What happens |

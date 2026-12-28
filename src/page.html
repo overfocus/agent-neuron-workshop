@@ -130,7 +130,7 @@ function drawCard(c) {
 function draw() {
   // Drawing again must not take the keyboard away from the button it is on.
   const spot = document.activeElement?.dataset?.spot, left = $('cols').scrollLeft;
-  $('where').textContent = view.project ? `${view.note ? `${view.note} ` : ''}Finished cards go into the branch "${view.branch}" of ${view.project}. It never touches main, and never pushes. Spent so far, planning included: $${view.usd.toFixed(2)}${view.total ? ` of $${view.total.toFixed(2)}` : ''}.` : '';
+  $('where').textContent = view.project ? `${view.note ? `${view.note} ` : ''}Finished cards go into the branch "${view.branch}" of ${view.project}. It never touches main, and never pushes. Spent so far, planning included: $${view.usd.toFixed(2)}${view.total !== undefined ? ` of $${view.total.toFixed(2)}` : ''}.` : '';
   const planning = view.ideas.filter((i) => i.column === 'Planning');
   $('you').replaceChildren(...[...view.ideas, ...view.cards].filter((x) => x.ask).map(drawAsk), ...planning.map((i) => el('p', { className: 'soft', textContent: `Being planned: ${i.title}` })));
   $('cols').replaceChildren(...COLUMNS.map(([name, rule]) => {
