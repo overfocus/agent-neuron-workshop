@@ -14,7 +14,7 @@ export async function servePage(w, { port = 0, note = '' } = {}) {
   const view = () => {
     const { cards, ideas } = w.state();
     return JSON.stringify({
-      project: w.repo.split('/').at(-1), branch: w.branch, note, over: w.over, usd: w.spent(), total: w.total,
+      project: w.repo.split('/').at(-1), branch: w.branch, note, over: w.over, usd: w.spent(), total: w.total, models: w.models(),
       ideas: Object.values(ideas).map(({ id, title, column, why, asking }) => ({ id, title, column, why, ask: column === 'Asking' ? asking : undefined })),
       cards: Object.values(cards).map((c) => ({
         id: c.id, title: c.title, text: c.text, checks: c.checks, priority: c.priority, column: c.column, why: c.why, tries: c.tries, since: c.since,
@@ -37,7 +37,12 @@ export async function servePage(w, { port = 0, note = '' } = {}) {
     else if (p.do === 'edit') w.edit({ id: p.id, title: p.title, text: p.text, checks: lines(p.checks) });
     else if (p.do === 'choose') return w.choose(p.id, p.option);
     else if (['ready', 'back', 'drop', 'redo', 'priority'].includes(p.do)) w.move(p.id, p.do, { note: p.note, priority: p.priority });
-    else return { ok: false, why: 'no such move' };
+    else if (p.do === 'model') w.give(p.job, String(p.who ?? '').trim());
+    else if (p.do === 'close') {
+      const busy = Object.values(w.state().cards).find((c) => ['Building', 'Review', 'Landing'].includes(c.column));
+      if (busy && !p.now) return { ok: false, why: `${busy.id} is being worked on, and what it did so far would be lost` };
+      setTimeout(() => w.close(), 100); // after the answer is out
+    } else return { ok: false, why: 'no such move' };
     return { ok: true };
   }
 

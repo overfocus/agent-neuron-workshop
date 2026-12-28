@@ -18,6 +18,9 @@ const sum = (list) => list.reduce((s, c) => s + (c.usd ?? c.cap), 0);
 /** Dollars spent on a card (or on 'plan'); on everything, without a name. */
 export const spent = (home, who) => sum(calls(home).filter((c) => who === undefined || c.who === who));
 
+/** What is known of an agent's session: who ran it, and what it had cost. */
+export const session = (home, id) => calls(home).find((c) => c.session === id);
+
 /** Reviewers are asked at the same time, so one at a time looks at what is left. */
 function alone(home, f) {
   const lock = join(home, 'spent', 'lock');
@@ -35,24 +38,25 @@ function alone(home, f) {
 /**
  * Sets money aside for one call: the least of its own cap, what the card has left and what the whole workshop has left.
  * @param {string} home
- * @param {{who: string, job: string, cap: number, limit?: number, total?: number}} o
+ * @param {{who: string, job: string, by?: string, cap: number, limit?: number, total?: number, free?: boolean}} o  `free`: it costs nothing, so no limit stops it
  * @returns {{id?: string, cap: number, why?: string}}  no `id` when there is too little left
  */
-export function take(home, { who, job, cap, limit = Infinity, total = Infinity }) {
+export function take(home, { who, job, by = 'claude', cap, limit = Infinity, total = Infinity, free }) {
   return alone(home, () => {
+    const id = `${Date.now()}-${randomUUID()}`;
+    if (free) { put(join(home, 'spent', `${id}.json`), { who, job, by, cap: 0 }); return { id, cap: 0 }; }
     const left = limit - spent(home, who);
     const all = total - spent(home);
     const mine = Math.floor(Math.min(cap, left, all) * 100 + 1e-6) / 100;
     if (mine < LEAST) return { cap: mine, why: all < left ? `the workshop has reached its limit of $${total.toFixed(2)}` : `${who} has reached its limit of $${limit.toFixed(2)}` };
-    const id = `${Date.now()}-${randomUUID()}`;
-    put(join(home, 'spent', `${id}.json`), { who, job, cap: mine });
+    put(join(home, 'spent', `${id}.json`), { who, job, by, cap: mine });
     return { id, cap: mine };
   });
 }
 
 /** @param {number} total what Claude Code says the session has cost; one that was resumed may count what came before it */
-export function settle(home, id, { total, session, resumed }) {
+export function settle(home, id, { total, session: name, resumed }) {
   const file = join(home, 'spent', `${id}.json`);
-  const before = resumed ? calls(home).find((c) => c.session === resumed)?.total ?? 0 : 0;
-  put(file, { ...JSON.parse(readFileSync(file, 'utf8')), usd: total >= before ? total - before : total, total, session });
+  const before = resumed ? session(home, resumed)?.total ?? 0 : 0;
+  put(file, { ...JSON.parse(readFileSync(file, 'utf8')), usd: total >= before ? total - before : total, total, session: name });
 }

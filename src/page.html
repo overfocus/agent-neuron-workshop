@@ -22,6 +22,7 @@
   #idea { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   #idea input { flex: 1 1 260px; }
   input, textarea { width: 100%; background: var(--card); border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; }
+  #who { margin-top: 10px; font-size: 14px; } #who summary { cursor: pointer; } #who label { flex: 1 1 150px; }
   #said { min-height: 1.4em; color: var(--warn); font-size: 14px; }
   .ask { background: var(--card); border: 2px solid var(--mark); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; max-width: 900px; overflow-wrap: anywhere; }
   .ask.stuck { border-color: var(--warn); }
@@ -45,6 +46,7 @@
   <h1>The workshop</h1>
   <p class="soft" id="where"></p>
   <form id="idea"><input name="text" aria-label="Your idea" placeholder="What do you want? For example: let friends split a bill" maxlength="4000"><button class="go">Plan it</button><button type="button" id="add">Write a card yourself</button></form>
+  <details id="who" hidden><summary>Who does what</summary><p class="soft">A model of Claude Code, such as opus, sonnet or haiku, or agent:model, such as ollama:qwen3-coder. It counts from the next call on.</p><div class="row"></div></details>
   <div id="said" role="status"></div>
 </header>
 <section id="you" aria-label="Waiting for you"></section>
@@ -127,7 +129,22 @@ function drawCard(c) {
     el('b', { textContent: c.title }), el('p', { className: 'soft', textContent: facts.join(' · ') }),
     c.why && !c.ask ? el('p', { className: 'soft', textContent: c.why }) : null, row.childNodes.length ? row : null);
 }
+const JOB = { plan: 'Planning', tests: 'Writing the tests', build: 'Writing the code', verify: 'The check', review: 'Each reviewer' };
+/** Made once, so that drawing again does not take away what you are typing. */
+function drawWho() {
+  $('who').hidden = !view.models;
+  for (const [job, { who }] of Object.entries(view.models ?? {})) {
+    let box = document.querySelector(`#who input[name=${job}]`);
+    if (!box) {
+      box = el('input', { name: job, maxLength: 200, spellcheck: false, autocapitalize: 'off' });
+      box.onchange = async () => { if (!await act({ do: 'model', job, who: box.value })) box.value = view.models[job].who; };
+      document.querySelector('#who .row').append(el('label', {}, JOB[job] ?? job, box));
+    }
+    if (box !== document.activeElement) box.value = who;
+  }
+}
 function draw() {
+  drawWho();
   // Drawing again must not take the keyboard away from the button it is on.
   const spot = document.activeElement?.dataset?.spot, left = $('cols').scrollLeft;
   $('where').textContent = view.project ? `${view.note ? `${view.note} ` : ''}Finished cards go into the branch "${view.branch}" of ${view.project}. It never touches main, and never pushes. Spent so far, planning included: $${view.usd.toFixed(2)}${view.total !== undefined ? ` of $${view.total.toFixed(2)}` : ''}.` : '';
