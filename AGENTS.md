@@ -7,6 +7,6 @@ From an idea to merged code, as one agent-neuron network. Read [README.md](READM
 - **Nothing merges without a person's yes at the desk, nothing merges into `main`, and nothing is pushed.** Keep it so.
 - **The build and the review are other repos' networks.** Use them as they are; a change to them goes to their repo first. `src/workshop.mjs` swaps only the review's two ends.
 - Work of a failed try is moved aside (`-try1`), never deleted.
-- **Every call of an agent goes through `agents/capped.mjs`,** which keeps to the caps and writes down the cost. A new job needs a cap in `agents/caps.json`.
-- Never run `--with claude` without a person's yes: it costs money. The tests and the plain demo never do.
+- **Every call of an agent goes through `agents/capped.mjs`,** which keeps to the caps and writes down the cost. A new job needs a cap in `agents/caps.json`. Which model has a job is decided in `src/models.mjs`.
+- Never run `--with claude`, or `open` with `--limit`, without a person's yes: it costs money. The tests and the plain demo never do.
 - Use made-up data in tests and examples.

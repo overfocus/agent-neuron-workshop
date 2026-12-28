@@ -5,6 +5,7 @@
   "description": "From an idea to merged code, as one agent-neuron network: plan, board, build, review, and your yes.",
   "license": "MIT",
   "type": "module",
+  "bin": { "neuron-workshop": "bin/workshop.mjs" },
   "engines": { "node": ">=22" },
   "scripts": {
     "check": "node --test --test-concurrency=4 test/*.test.mjs",

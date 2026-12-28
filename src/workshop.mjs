@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { due, underWay } from './board.mjs';
 import { answer, seat, state as desk } from './desk.mjs';
 import { BUILD_NETWORK, REVIEW_NETWORK, engine, git } from './siblings.mjs';
+import { AGENTS, choose as give, models } from './models.mjs';
 import { spent } from './purse.mjs';
 import { createWatch } from './watch.mjs';
 
@@ -60,8 +61,9 @@ function tail(file) {
  * @param {string[]} o.claude  the command that is asked. It has no default, so that nobody pays for Claude by accident.
  * @param {number} [o.tries] @param {number} [o.limit]  see board.mjs
  * @param {number} [o.total]   dollars for everything together, planning included; without it only the cards have a limit
+ * @param {string} [o.agents]  the file with agents of yours, see models.mjs
  */
-export async function openWorkshop({ repo, home, branch = 'workshop', claude, tries = 3, limit = 3, total }) {
+export async function openWorkshop({ repo, home, branch = 'workshop', claude, tries = 3, limit = 3, total, agents: theirs = AGENTS }) {
   if (!claude?.length) throw new Error('say which `claude` to run: the scripted one, or the real one, which costs money');
   if (['main', 'master'].includes(branch)) throw new Error(`the project branch cannot be ${branch}`);
   repo = git(repo, 'rev-parse', '--show-toplevel');
@@ -72,7 +74,7 @@ export async function openWorkshop({ repo, home, branch = 'workshop', claude, tr
   // The only `claude` on the networks' PATH is ours, which keeps to the limits and then runs the one that was asked for.
   const agents = join(home, 'agents');
   mkdirSync(agents, { recursive: true });
-  writeFileSync(join(agents, 'config.json'), JSON.stringify({ home, claude, total }));
+  writeFileSync(join(agents, 'config.json'), JSON.stringify({ home, claude, total, agents: theirs }));
   const quote = (s) => `'${s.replaceAll("'", `'\\''`)}'`;
   writeFileSync(join(agents, 'claude'), `#!/bin/sh\nexec ${[process.execPath, join(HERE, '../agents/capped.mjs'), join(agents, 'config.json')].map(quote).join(' ')} "$@"\n`);
   chmodSync(join(agents, 'claude'), 0o755);
@@ -130,6 +132,9 @@ export async function openWorkshop({ repo, home, branch = 'workshop', claude, tr
     events, closed,
     get over() { return over; },
     log: () => log,
+    models: () => models(home),
+    /** Another model for a job, from its next call on. */
+    give: (job, who) => give(home, job, who, theirs),
     idea: (text) => send('ideas', { idea: text }),
     add: (card) => send('moves', { add: card }),
     edit: (card) => send('moves', { edit: card }),

@@ -35,12 +35,46 @@ In the demo the reviewer sends one card back, and another gets stuck because its
 ## On a project of yours
 
 ```sh
-node bin/workshop.mjs ~/code/my-project --limit 3 --open   # agents may spend $3 until you close it
-node bin/workshop.mjs ~/code/my-project --open             # look, write cards, merge: no agent is asked
+npm link                                                # once, in this repo: it makes the command `neuron-workshop`
+neuron-workshop open ~/code/my-project --limit 3 --page   # agents may spend $3 until you close it
+neuron-workshop open ~/code/my-project --page             # look, write cards, merge: no agent that costs money is asked
+neuron-workshop list
+neuron-workshop close ~/code/my-project
 ```
 
-Ctrl-C closes it, and the same command goes on where it was. It keeps its board and the cards' folders in
+It runs by itself, so the terminal it was opened from can be closed. `--stay` keeps it in the terminal instead, until Ctrl-C.
+Opening it again goes on where it was. A restart of the computer closes it. It keeps its board and the cards' folders in
 `~/.agent-neuron-workshop/projects`, not in your project. In your repository it makes branches: `workshop`, and one for each card.
+
+### Other models
+
+Each job has a model of its own: `plan`, `tests`, `build`, `verify` and `review`. All of them start as Claude Sonnet. Change one
+under "Who does what" on the page, or with the command, while the workshop is open or not. It counts from the next call on.
+
+```sh
+neuron-workshop models ~/code/my-project                                    # who does what
+neuron-workshop models ~/code/my-project build=opus review=ollama:qwen3-coder
+neuron-workshop models ~/code/my-project build=                             # back to the one it came with
+```
+
+- **A name such as `opus`** is a model of Claude Code, on your account.
+- **`ollama:<model>`** is a model on this computer. Claude Code still does the work, so its limits on tools hold, and it is free.
+- **Any other agent** goes in `~/.agent-neuron-workshop/agents.json`, and is then used as `<name>:<model>`:
+
+```json
+{
+  "gateway": { "env": { "ANTHROPIC_BASE_URL": "https://models.example.com", "ANTHROPIC_AUTH_TOKEN": "…" } },
+  "mine": { "command": ["node", "/path/to/my-agent.mjs"] }
+}
+```
+
+With `env`, Claude Code runs with another service behind it, one that speaks Anthropic's API. With `command`, your program gets
+the job on its standard input, in the project's folder: `{ job, model, system, prompt, schema, writes, usd }`. It prints
+`{ "answer": …, "usd": 0.12 }`, where the answer fits `schema`. For `tests` and `build` it also commits its work. Say `"free": true`
+if it costs nothing; an agent that does not say what it cost counts as its cap. Keep the file to yourself if a key is in it.
+
+**An agent with `command` is not held to the list of tools, or to its cap:** what it may do and spend is up to that program. The
+locked tests, the review and your yes are the same for everyone.
 
 The factory runs a card's tests only through `npm` or `node`. A project in another language needs a `package.json` whose
 `test` script runs its tests, such as `"test": "cargo test"`, and tests in files of their own, because those files are locked.
@@ -52,7 +86,7 @@ While a workshop is open, `open.json` in its folder holds the page's address, wi
 | Request | What it does |
 |---|---|
 | `GET /events` | The whole board as JSON, again after every change (server-sent events) |
-| `POST /do` | One action, as JSON: `idea`, `add`, `edit`, `ready`, `back`, `drop`, `redo`, `priority` or `choose` |
+| `POST /do` | One action, as JSON: `idea`, `add`, `edit`, `ready`, `back`, `drop`, `redo`, `priority`, `choose`, `model` or `close` |
 | `GET /diff?id=c2` | What a card changes, as text |
 
 ## How it works
@@ -102,5 +136,7 @@ The rules are in [`src/board.mjs`](src/board.mjs), and the network in [`network/
 - **A build cannot be stopped halfway.** "Stop" waits until it is over.
 - **Planning is not part of a card's limit,** only of the workshop's, if you gave it one.
 - **Folders of failed and dropped cards stay,** as branches in your repo and folders in the workshop's, until you remove them.
+- **No other model has built a real card yet.** Swapping is tested with made-up agents, and with Claude Code pointed at a made-up
+  server. A small local model may well fail at the longer jobs.
 - **The agents are not in a sandbox.** They are held to a list of tools, as in the factory.
 - The page opens on this computer only.
