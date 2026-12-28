@@ -46,7 +46,7 @@
   <h1>The workshop</h1>
   <p class="soft" id="where"></p>
   <form id="idea"><input name="text" aria-label="Your idea" placeholder="What do you want? For example: let friends split a bill" maxlength="4000"><button class="go">Plan it</button><button type="button" id="add">Write a card yourself</button></form>
-  <details id="who" hidden><summary>Who does what</summary><p class="soft">A model of Claude Code, such as opus, sonnet or haiku, or agent:model, such as ollama:qwen3-coder. It counts from the next call on.</p><div class="row"></div></details>
+  <details id="who" hidden><summary>Who does what</summary><p class="soft">A model of Claude Code, such as opus, sonnet or haiku, or agent:model, such as ollama:qwen3-coder. It counts from the next call on.</p><div class="row"></div><datalist id="offers"></datalist></details>
   <div id="said" role="status"></div>
 </header>
 <section id="you" aria-label="Waiting for you"></section>
@@ -133,10 +133,12 @@ const JOB = { plan: 'Planning', tests: 'Writing the tests', build: 'Writing the 
 /** Made once, so that drawing again does not take away what you are typing. */
 function drawWho() {
   $('who').hidden = !view.models;
+  if ($('offers').children.length !== view.offers?.length) $('offers').replaceChildren(...(view.offers ?? []).map((value) => el('option', { value })));
   for (const [job, { who }] of Object.entries(view.models ?? {})) {
     let box = document.querySelector(`#who input[name=${job}]`);
     if (!box) {
       box = el('input', { name: job, maxLength: 200, spellcheck: false, autocapitalize: 'off' });
+      box.setAttribute('list', 'offers');
       box.onchange = async () => { if (!await act({ do: 'model', job, who: box.value })) box.value = view.models[job].who; };
       document.querySelector('#who .row').append(el('label', {}, JOB[job] ?? job, box));
     }
