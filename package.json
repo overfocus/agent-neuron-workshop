@@ -5,10 +5,23 @@
   "description": "From an idea to merged code, as one agent-neuron network: plan, board, build, review, and your yes.",
   "license": "MIT",
   "type": "module",
-  "bin": { "neuron-workshop": "bin/workshop.mjs" },
-  "engines": { "node": ">=22" },
+  "bin": {
+    "neuron-workshop": "bin/workshop.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "check": "node --test --test-concurrency=4 test/*.test.mjs",
     "demo": "node bin/demo.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/overfocus/agent-neuron-workshop.git"
+  },
+  "homepage": "https://neuron.kevinferron.com/workshop",
+  "dependencies": {
+    "agent-neuron-factory": "https://codeload.github.com/overfocus/agent-neuron-factory/tar.gz/0f1c2b639a052a108fa83104150725af62f06734",
+    "agent-neuron-pr": "https://codeload.github.com/overfocus/agent-neuron-pr/tar.gz/193167811dab91b8493b67a3dc24059daf7c7120"
   }
 }

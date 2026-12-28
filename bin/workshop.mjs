@@ -36,7 +36,7 @@ async function stay(dollars) {
   const before = w.spent();
   console.log(`\nThe workshop on ${w.repo}: ${page.url}\n
 ${again ? 'It goes on where it was closed.' : 'This is its first time here.'} Finished cards go into the branch "${w.branch}".
-${dollars ? `Agents may spend $${dollars.toFixed(2)} until you close it` : 'No agent that costs money is asked: add --limit <dollars> for that'}.${values.stay ? ' Ctrl-C closes it.' : ''}\n`);
+${dollars ? `Agents may spend $${dollars.toFixed(2)} until you close it` : 'No agent that costs money is asked: add --limit <dollars> for that'}.${process.stdout.isTTY ? ' Ctrl-C closes it.' : ''}\n`);
   for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(s, () => w.close());
   await w.closed;
   console.log(`Closed. This time it cost $${(w.spent() - before).toFixed(2)}, and $${w.spent().toFixed(2)} in all, as the agents count it.`);
