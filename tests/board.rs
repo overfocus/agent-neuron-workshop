@@ -119,6 +119,32 @@ fn a_card_at_its_spending_limit_asks_a_person_before_the_next_call() {
     assert_eq!(b.press("again")["to"], json!(["bench"]));
 }
 #[test]
+fn a_check_that_could_not_run_keeps_the_code_and_asks_a_person() {
+    let stuck = || {
+        let mut b = board();
+        b.start();
+        let why = format!("{}: no engine here", workshop::board::UNCHECKED);
+        let about = b.about();
+        b.say(json!({"card": about, "id": "c1", "worktree": "/w", "commit": "abc", "builds": 1, "stopped": true, "why": why, "verified": {"passed": false, "checks": ["it works: holds"]}}));
+        assert_eq!(b.card()["column"], "Stuck");
+        let ways: Vec<String> = b.card()["asking"]["buttons"].as_array().unwrap().iter().map(|x| x[0].as_str().unwrap().to_string()).collect();
+        assert_eq!(ways, ["check", "pass", "again", "drop"]);
+        assert!(b.card()["asking"]["notes"].to_string().contains("it works: holds"));
+        b
+    };
+    let mut b = stuck();
+    let r = b.press("check");
+    assert_eq!((&r["to"], &r["payload"]["recheck"], &r["payload"]["commit"], &r["payload"]["stopped"]), (&json!(["bench"]), &json!(true), &json!("abc"), &Value::Null));
+    let mut b = stuck();
+    let r = b.press("pass");
+    assert_eq!((&r["to"], &r["payload"]["commit"]), (&json!(["review"]), &json!("abc")));
+    b.ok();
+    assert!(b.card()["asking"]["notes"].to_string().contains("you checked it yourself"));
+    let mut b = stuck();
+    let r = b.say(json!({"move": "c1", "do": "redo", "note": "Use fewer workers"}));
+    assert_eq!((&r["to"], &r["payload"]["sentBack"], &r["payload"]["commit"], &r["payload"]["stopped"]), (&json!(["bench"]), &json!(["Use fewer workers"]), &json!("abc"), &Value::Null));
+}
+#[test]
 fn a_review_nobody_answered_is_not_a_pass() {
     let mut b = board();
     b.start();
