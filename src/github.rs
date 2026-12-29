@@ -4,6 +4,8 @@
 //!   - The label is the permission to start, and it has to be yours: only one set by the account `gh` is signed in as counts,
 //!     and not if the text was changed after it. On a public repository anyone can write an issue, and its text goes to an
 //!     agent that runs commands.
+//!   - A suggestion of the planner becomes an issue only on a person's press, with the text they were shown. It gets no label, so
+//!     it does not come back by itself.
 //!   - What is new on GitHub's default branch comes into the project branch on a person's press too, once the tests pass on
 //!     the two together. It may be another person's work, and say what agents may run.
 //!   - Nothing goes out without a person's press, and only the commit that person was shown. Never the default branch, never
@@ -256,13 +258,36 @@ impl GitHub {
         let commit = self.git(&["rev-parse", &self.ours()])?;
         let range = format!("{}..{commit}", self.theirs());
         let inside = self.lines(&["rev-list", &range])?;
-        let cards: Vec<Value> = (self.cards)().iter().filter(|c| inside.iter().any(|i| i == s(c, "commit"))).map(|c| json!({"id": c["id"], "title": c["title"], "issue": c["issue"]})).collect();
+        let all = (self.cards)();
+        let new = |c: &Value| inside.iter().any(|i| i == s(c, "commit"));
+        let cards: Vec<Value> = all
+            .iter()
+            .filter(|c| new(c))
+            .map(|c| {
+                let mut it = json!({"id": c["id"], "title": c["title"], "issue": c["issue"]});
+                if !c["of"].is_null() {
+                    it["of"] = c["of"].clone();
+                }
+                it
+            })
+            .collect();
+        // An issue that was split is closed by the last of its cards: each is merged, and in what goes out or there already.
+        let there = |c: &Value| c["column"] == "Done" && self.git(&["merge-base", "--is-ancestor", s(c, "commit"), &commit]).is_ok();
+        let closes: Vec<&Value> = all
+            .iter()
+            .filter(|c| c["issue"].is_i64())
+            .filter(|c| {
+                let into: Vec<Option<&Value>> = array(c, "into").iter().map(|id| all.iter().find(|x| x["id"] == *id)).collect();
+                into.iter().all(|x| x.is_some_and(there)) && into.iter().flatten().any(|x| new(x))
+            })
+            .map(|c| &c["issue"])
+            .collect();
         let mut p = json!({
             "slug": self.slug, "base": self.base, "branch": self.branch, "visibility": self.visibility, "commit": commit,
             // The first parents: a line for each merged card, and one for each commit of yours that was never pushed.
             "commits": self.lines(&["log", "--first-parent", "--format=%h %s", &range])?,
             "size": if inside.is_empty() { String::new() } else { self.git(&["diff", "--shortstat", &format!("{}...{commit}", self.theirs())])? },
-            "cards": cards,
+            "cards": cards, "closes": closes,
         });
         if let Some(there) = self.pull()? {
             p["pr"] = there["url"].clone();
@@ -287,7 +312,13 @@ impl GitHub {
             [one] => inert(s(one, "title")),
             _ => format!("{} cards from the workshop", cards.len()),
         };
-        let mut body: Vec<String> = cards.iter().map(|c| format!("- {}{}", inert(s(c, "title")), c["issue"].as_i64().map_or(String::new(), |n| format!(" (closes #{n})")))).collect();
+        let about = |c: &Value| match (c["issue"].as_i64(), c["of"].as_i64()) {
+            (Some(n), _) => format!(" (closes #{n})"),
+            (_, Some(n)) => format!(" (part of #{n})"),
+            _ => String::new(),
+        };
+        let mut body: Vec<String> = cards.iter().map(|c| format!("- {}{}", inert(s(c, "title")), about(c))).collect();
+        body.extend(array(&p, "closes").iter().map(|n| format!("\nThat was the last of it: closes #{n}")));
         body.extend([
             String::new(),
             "Each card had its tests written first, was built and reviewed by agents, and was merged into this branch by a person.".into(),
@@ -304,6 +335,19 @@ impl GitHub {
             None => self.gh(&[&["pr", "create", "-R", &self.slug, "--head", &self.branch, "--base", &self.base][..], &text].concat())?.lines().last().unwrap_or("").to_string(),
         };
         self.state.lock().unwrap().pr = Some(url.clone());
+        Ok(url)
+    }
+
+    /// Makes an issue of a suggestion. It is looked up and noted while nothing else can go out, so that it is not posted twice.
+    pub fn post(&self, find: impl Fn() -> Option<Value>, note: impl Fn(&str)) -> Res<String> {
+        let _held = hold(&self.going).ok_or(BUSY)?;
+        let it = find().ok_or("that suggestion is not open any more")?;
+        // A name in it would be told, and a number would be linked.
+        static NUMBER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"#(\d)").unwrap());
+        let body = NUMBER.replace_all(s(&it, "text"), "#\u{200b}$1").replace('@', "@\u{200b}");
+        let said = self.gh(&["issue", "create", "-R", &self.slug, "--title", &inert(s(&it, "title")), "--body", &body])?;
+        let url = said.lines().last().unwrap_or("").to_string();
+        note(&url);
         Ok(url)
     }
 

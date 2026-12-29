@@ -188,6 +188,42 @@ fn a_build_whose_locked_tests_fail_is_built_again_without_new_tests() {
     has(last, "name it better");
     assert!(!last.contains("\"verified\""));
 }
+fn deletes(what: Value) -> String {
+    format!("begin; echo two >> src/a; {SAVE} result '{}'", json!({"summary": "", "files": [], "delete": what, "tests": ""}))
+}
+#[test]
+fn what_a_builder_no_longer_needs_is_deleted_for_it_but_never_a_test_or_by_a_pattern() {
+    let with = |extra: &[(&str, &str)], what: Value| {
+        let files: Vec<(&str, &str)> = FILES.iter().chain(extra).copied().collect();
+        world(&files, &[("tests", TEST), ("build", &deletes(what)), ("verify", CHECKED)])
+    };
+    let old = [("old/x", "x\n"), ("old/y z", "y\n"), ("src/b", "b\n"), ("src/[ab]", "c\n")];
+    let w = with(&old, json!(["./old/", "src/[ab]"]));
+    let mut task = w.task();
+    task["base"] = json!(g(&w.d.at("repo"), "rev-parse HEAD"));
+    let t = w.go(task);
+    assert_eq!((&t["verified"]["passed"], &t["deleted"]), (&json!(true), &json!(["old/x", "old/y z", "src/[ab]"])));
+    let repo = w.d.at("repo");
+    assert_eq!((g(&repo, "ls-files -- old src"), g(&repo, "status --porcelain")), ("src/a\nsrc/b".into(), String::new()));
+    assert_eq!(t["commit"], json!(g(&repo, "rev-parse HEAD"))); // what is checked, reviewed and merged is without them
+
+    // One bad name, and nothing goes. The builder is told why.
+    for (bad, why) in [
+        ("tests/old.sh", "tests/old.sh is a test or locked"),
+        ("tests", "is a test or locked"),
+        ("check.sh", "check.sh is a test or locked"),
+        ("factory.json", "factory.json is a test or locked"),
+        ("../w/claude", "is not a path in this project"),
+        ("/etc/hosts", "is not a path in this project"),
+        (".", "is not a path in this project"),
+        ("src/*", "git has no src/*"),
+    ] {
+        let w = with(&old, json!(["old", bad]));
+        let t = w.go(w.task());
+        has(&first_check(&t), why);
+        assert!(w.d.at("repo/old/x").exists() && w.d.at("w/claude").exists(), "{bad}");
+    }
+}
 #[test]
 fn what_is_not_committed_is_not_built() {
     for (what, why) in

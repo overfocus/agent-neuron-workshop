@@ -5,7 +5,7 @@
 //!   - A card has a `turn`, one more each time it is sent anywhere. An answer about an older turn is late, and is dropped.
 //!   - One card at a time, from its build until it is merged or stuck. So each card starts from what the last one left.
 use crate::purse::LEAST;
-use crate::util::{array, dollars, head, s};
+use crate::util::{array, dollars, head, s, texts};
 use regex::Regex;
 use serde_json::{Value, json};
 use std::sync::LazyLock;
@@ -13,6 +13,7 @@ use std::sync::LazyLock;
 const BUSY: [&str; 4] = ["Building", "Review", "Approve", "Landing"];
 const MAX_CARDS: usize = 8;
 const MAX_QUESTIONS: usize = 3;
+const MAX_SUGGESTIONS: usize = 8;
 static BUTTON: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\w+) \(([ci]\d+)#(\d+)\)$").unwrap());
 
 type Out = Option<Value>;
@@ -106,11 +107,12 @@ impl Board {
         format!("It has cost {}, and its limit is {}.", dollars((self.spent)(id)), dollars(self.get(id)["limit"].as_f64().unwrap_or(0.0)))
     }
 
-    fn add(&mut self, c: &Value, from: &str) {
+    /// The id it got, or none for an issue that is here already.
+    fn add(&mut self, c: &Value, from: &str) -> Option<String> {
         let issue = c["issue"].as_i64().filter(|n| *n > 0);
         // An issue is one card for good, also when that was dropped.
         if issue.is_some() && all(&self.state, "cards").any(|c| c["issue"].as_i64() == issue) {
-            return;
+            return None;
         }
         let id = self.next_id('c');
         let title = line(&text(&c["title"]), 120);
@@ -122,6 +124,7 @@ impl Board {
             card["issue"] = json!(n);
         }
         self.state["cards"][&id] = card;
+        Some(id)
     }
 
     fn set(&mut self, id: &str, column: &str, why: &str) -> i64 {
@@ -161,6 +164,13 @@ impl Board {
     fn rest(&mut self, id: &str, column: &str, why: &str) -> Out {
         self.set(id, column, why);
         self.forget(id, &["wish"]);
+        // A card whose plan came to nothing is a card again.
+        if column == "Dropped"
+            && self.is_idea(id)
+            && let Some(card) = self.get(id)["card"].as_str().map(String::from)
+        {
+            self.set(&card, "Backlog", "Its plan was dropped.");
+        }
         None
     }
     fn wish(&self, id: &str) -> Option<String> {
@@ -272,6 +282,11 @@ impl Board {
             return self.redo(id, serious, &why);
         }
         let mut notes: Vec<String> = array(self.get(id), "sentBack").iter().map(|x| format!("You sent it back before: {}", text(x))).collect();
+        let deleted = texts(&self.get(id)["task"], "deleted");
+        if !deleted.is_empty() {
+            let more = deleted.len().saturating_sub(20);
+            notes.push(format!("It deletes {}{}", deleted.iter().take(20).cloned().collect::<Vec<_>>().join(", "), if more > 0 { format!(" and {more} more") } else { String::new() }));
+        }
         notes.extend(array(&self.get(id)["task"]["verified"], "checks").iter().map(|x| format!("Checked: {}", text(x))));
         notes.extend(open.iter().map(|f| format!("Noted by a reviewer: {}", says(f))));
         if !unchecked.is_empty() {
@@ -298,8 +313,21 @@ impl Board {
 
     fn plan(&mut self, id: &str) -> Out {
         let i = self.get(id);
-        let payload = json!({"idea": i["title"], "answers": i["answers"]});
+        let payload = json!({"idea": if is(&i["text"]) { &i["text"] } else { &i["title"] }, "answers": i["answers"]});
         self.send(id, "Planning", "plan", payload, "")
+    }
+    /// A card that is too big for one build goes to the planner, as an idea does. It stays, and knows which cards it became.
+    fn split(&mut self, id: &str) -> Out {
+        let c = self.get(id).clone();
+        let body = s(&c, "text");
+        let mut whole = format!("{}\n\n{body}", s(&c, "title"));
+        for check in array(&c, "checks").iter().map(text).filter(|x| !body.contains(x.as_str())) {
+            whole += &format!("\n- [ ] {check}");
+        }
+        let idea = self.next_id('i');
+        self.state["ideas"][&idea] = json!({"id": idea, "title": c["title"], "text": whole, "answers": [], "column": "Planning", "turn": 0, "card": id});
+        self.set(id, "Planned", &format!("Being planned, as {idea}."));
+        self.plan(&idea)
     }
     fn planned(&mut self, id: &str, p: &Value) -> Out {
         let drop = b("drop", "Drop the idea");
@@ -313,15 +341,55 @@ impl Board {
             return self.ask(id, "Asking", "help", &question, vec![], buttons);
         }
         let made: Vec<Value> = array(p, "cards").iter().take(MAX_CARDS).cloned().collect();
-        if made.is_empty() {
+        let ideas: Vec<Value> = array(p, "suggestions").iter().filter(|x| !text(&x["title"]).trim().is_empty()).take(MAX_SUGGESTIONS).cloned().collect();
+        if made.is_empty() && ideas.is_empty() {
             return self.ask(id, "Asking", "help", "The planner made no cards.", vec![], vec![b("again", "Ask it again"), drop]);
         }
+        let whole = self.get(id)["card"].as_str().map(String::from);
+        let issue = whole.as_ref().map(|c| self.get(c)["issue"].clone()).filter(is);
+        let mut into = Vec::new();
         for (n, c) in made.iter().enumerate() {
-            let mut c = c.clone();
-            c["priority"] = json!(made.len() - n);
-            self.add(&c, id);
+            // Only these three: what else an agent writes here is not its to say.
+            let c = json!({"title": c["title"], "text": c["text"], "checks": c["checks"], "priority": made.len() - n});
+            if let Some(new) = self.add(&c, id) {
+                if let Some(n) = &issue {
+                    self.it(&new)["of"] = n.clone();
+                }
+                into.push(new);
+            }
         }
-        self.rest(id, "Planned", &format!("{} card{}", made.len(), if made.len() == 1 { "" } else { "s" }))
+        for i in &ideas {
+            let new = self.next_id('s');
+            self.state["suggestions"][&new] = json!({"id": new, "title": line(&text(&i["title"]), 120), "text": line(&text(&i["text"]), 4000), "from": id, "column": "Suggested"});
+        }
+        let count = |n: usize, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
+        let mut why = count(made.len(), "card");
+        if !ideas.is_empty() {
+            why += &format!(", {}", count(ideas.len(), "suggestion"));
+        }
+        if let Some(whole) = whole {
+            self.set(&whole, "Planned", &if into.is_empty() { format!("It became {why}.") } else { format!("Split into {}.", into.join(", ")) });
+            self.it(&whole)["into"] = json!(into);
+        }
+        self.rest(id, "Planned", &why)
+    }
+    /// What a person does with something the planner suggested. Posting it is done elsewhere, and only noted here.
+    fn suggested(&mut self, p: &Value) -> Out {
+        let id = s(p, "suggestion");
+        let it = self.state["suggestions"].get(id).filter(|i| i["column"] == "Suggested")?.clone();
+        let to = match s(p, "do") {
+            "card" => {
+                self.add(&json!({"title": it["title"], "text": it["text"]}), s(&it, "from"));
+                "Card"
+            }
+            "drop" => "Dropped",
+            "posted" => "Posted",
+            _ => return None,
+        };
+        let it = &mut self.state["suggestions"][id];
+        it["column"] = json!(to);
+        it["url"] = p["url"].clone();
+        None
     }
 
     fn land(&mut self, id: &str) -> Out {
@@ -412,6 +480,7 @@ impl Board {
         let at = |columns: &[&str]| columns.contains(&column.as_str());
         match s(p, "do") {
             "priority" if at(&["Backlog", "Ready"]) => self.it(id)["priority"] = json!(number(&p["priority"])),
+            "plan" if at(&["Backlog"]) => return self.split(id),
             "ready" if at(&["Backlog", "Dropped"]) => return self.rest(id, "Ready", ""),
             what @ ("back" | "drop") => {
                 let to = if what == "drop" { "Dropped" } else { "Backlog" };
@@ -464,6 +533,9 @@ impl Board {
             let from = p["add"]["issue"].as_i64().filter(|n| *n > 0).map_or("you".into(), |n| format!("#{n}"));
             self.add(&p["add"], &from);
             return None;
+        }
+        if is(&p["suggestion"]) {
+            return self.suggested(p);
         }
         if is(&p["edit"]) {
             return self.edited(&p["edit"]);

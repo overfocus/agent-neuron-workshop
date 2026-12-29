@@ -134,15 +134,16 @@ impl Page {
                 let done = c["column"] == "Done";
                 tidy(json!({
                     "id": c["id"], "title": c["title"], "text": c["text"], "checks": c["checks"], "priority": c["priority"], "column": c["column"], "why": c["why"], "tries": c["tries"], "since": c["since"],
-                    "usd": w.spent(c["id"].as_str()), "limit": c["limit"], "from": c["from"], "issue": c["issue"], "wish": c["wish"], "branch": if done { json!(w.branch) } else { task["branch"].clone() },
+                    "usd": w.spent(c["id"].as_str()), "limit": c["limit"], "from": c["from"], "issue": c["issue"], "into": c["into"], "of": c["of"], "wish": c["wish"], "branch": if done { json!(w.branch) } else { task["branch"].clone() },
                     "changed": c["commit"].is_string() || task["commit"].is_string(), "redo": asks && task.is_object() && task["stopped"] != true, "ask": if asks { &c["asking"] } else { &Value::Null },
                 }))
             })
             .collect();
+        let suggestions: Vec<Value> = all("suggestions").into_iter().filter(|i| i["column"] == "Suggested").collect();
         let name = w.repo.file_name().map(|n| n.to_string_lossy().into_owned());
         tidy(json!({
             "project": name, "branch": w.branch, "note": self.note, "over": w.over(), "usd": w.spent(None), "total": w.total, "models": w.models(), "offers": *self.offers.lock().unwrap(),
-            "github": w.github.get().map(|g| g.view()), "ideas": ideas, "cards": cards,
+            "github": w.github.get().map(|g| g.view()), "ideas": ideas, "cards": cards, "suggestions": suggestions,
         }))
         .to_string()
     }
@@ -158,7 +159,13 @@ impl Page {
             "add" => w.add(json!({"title": p["title"], "text": p["text"], "checks": lines(&p["checks"])})),
             "edit" => w.edit(json!({"id": id, "title": p["title"], "text": p["text"], "checks": lines(&p["checks"])})),
             "choose" => return said(w.choose(id, s(p, "option"))),
-            "ready" | "back" | "drop" | "redo" | "priority" => w.go_with(id, what, json!({"note": p["note"], "priority": p["priority"]})),
+            "suggestion" if w.suggestion(id).is_none() => return no("that suggestion is not open any more"),
+            "suggestion" => match s(p, "to") {
+                "issue" => return hub(&|g| Ok(json!({"ok": true, "url": g.post(|| w.suggestion(id), |url| w.suggested(id, "posted", url))?}))),
+                to @ ("card" | "drop") => w.suggested(id, to, ""),
+                _ => return no("no such move"),
+            },
+            "ready" | "back" | "drop" | "redo" | "priority" | "plan" => w.go_with(id, what, json!({"note": p["note"], "priority": p["priority"]})),
             "model" => return said(w.give(s(p, "job"), s(p, "who").trim())),
             "publish" => return hub(&|g| Ok(json!({"ok": true, "url": g.publish(s(p, "commit"))?}))),
             "latest" => return hub(&|g| Ok(json!({"ok": true, "commit": g.latest(s(p, "commit"))?}))),

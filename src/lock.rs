@@ -122,6 +122,40 @@ pub fn lock(cwd: &Path, before: &str, command: &[String]) -> Res<Value> {
     Ok(json!({"at": head(cwd)?, "files": changed_since(cwd, before)?, "command": command, "script": script(cwd, command)?}))
 }
 
+/// Deletes what a builder says its change no longer needs, and commits that: the agents cannot delete a file themselves. Only
+/// files that git has, so nothing is lost, and nothing that judges the change. The answer is why it was not done, and then
+/// nothing was.
+pub fn delete(cwd: &Path, held: &Value, wanted: &[String]) -> Res<Option<String>> {
+    let own = project(cwd, "HEAD")?;
+    let tests = texts(held, "files");
+    let mut all: Vec<String> = Vec::new();
+    for said in wanted {
+        let path = said.trim().trim_start_matches("./").trim_end_matches('/');
+        if path.is_empty() || path.starts_with('/') || path.split('/').any(|p| [".", "..", ""].contains(&p)) {
+            return Ok(Some(format!("nothing was deleted: \"{said}\" is not a path in this project")));
+        }
+        // To the letter: a pattern would take more than was named.
+        let found = paths(cwd, &["ls-files", "-z", "--", &format!(":(literal){path}")])?;
+        if found.is_empty() {
+            return Ok(Some(format!("nothing was deleted: git has no {path}")));
+        }
+        for f in found {
+            if f == FILE || TEST_FILE.is_match(&f) || tests.contains(&f) || own.as_ref().is_some_and(|p| p.holds(&f)) {
+                return Ok(Some(format!("nothing was deleted: {f} is a test or locked, and only a person may delete that")));
+            }
+            if !all.contains(&f) {
+                all.push(f);
+            }
+        }
+    }
+    let literal: Vec<String> = all.iter().map(|f| format!(":(literal){f}")).collect();
+    for some in literal.chunks(200) {
+        git(cwd, &["rm", "-q", "--"].into_iter().chain(some.iter().map(String::as_str)).collect::<Vec<_>>())?;
+    }
+    git(cwd, &["commit", "-q", "-m", &format!("Delete what is no longer needed ({} file{})", all.len(), if all.len() == 1 { "" } else { "s" })])?;
+    Ok(None)
+}
+
 /// What the lock holds and the folder no longer does; empty when it is kept.
 pub fn broken(cwd: &Path, held: &Value) -> Res<Vec<String>> {
     let at = s(held, "at");

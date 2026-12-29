@@ -3,9 +3,9 @@
 //!
 //! The task rides from step to step: { id, ask, spec, worktree, branch, route, log, sessions, totals, costUsd, … }.
 use crate::agent::{self, Answer, Ask, CHECK, Shop, WRITE, object};
-use crate::lock::{broken, changed_since, edited, head, lock, problem_with, rewrote, uncommitted, untracked};
+use crate::lock::{broken, changed_since, delete, edited, head, lock, problem_with, rewrote, uncommitted, untracked};
 use crate::serve::Call;
-use crate::util::{RUN_MS, Res, Stop, array, git, run, s, texts};
+use crate::util::{RUN_MS, Res, Stop, array, git, paths, run, s, texts};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
@@ -54,7 +54,7 @@ fn judge(shop: &Shop, step: &str, t: &Value, stop: &Stop) -> Res<Answer> {
     let texts = json!({"type": "array", "items": text});
     let (said, tools, effort, schema) = match step {
         "tests" => (include_str!("../prompts/tests.md"), WRITE, "medium", object(json!({"summary": text, "files": texts, "command": texts}))),
-        "build" => (include_str!("../prompts/build.md"), WRITE, "high", object(json!({"summary": text, "files": texts, "tests": text}))),
+        "build" => (include_str!("../prompts/build.md"), WRITE, "high", object(json!({"summary": text, "files": texts, "delete": texts, "tests": text}))),
         _ => (include_str!("../prompts/verify.md"), CHECK, "medium", object(json!({"passed": {"type": "boolean"}, "checks": texts, "setup": text}))),
     };
     // The fields for a person are not for the agent.
@@ -130,8 +130,7 @@ pub fn build(shop: &Shop, call: Call) -> Res<Option<Value>> {
     t["builds"] = json!(builds);
     t["built"] = j.value.clone();
     // From here on the task is about this commit: it is what the tests run on, the check and the review read, and what is merged.
-    let commit = head(&dir)?;
-    t["commit"] = json!(commit);
+    t["commit"] = json!(head(&dir)?);
     let failed = |mut t: Value, why: String| {
         t["verified"] = json!({"passed": false, "checks": [why]});
         Ok(Some(json!({"payload": t})))
@@ -150,7 +149,18 @@ pub fn build(shop: &Shop, call: Call) -> Res<Option<Value>> {
     if !loose.is_empty() {
         return failed(t, format!("not committed: {}. Commit it, delete it or have git ignore it", loose.join(", ")));
     }
-    if builds == 1 && commit == before {
+    let unwanted = self::texts(&j.value, "delete");
+    if !unwanted.is_empty() {
+        if let Some(why) = delete(&dir, &t["tests"], &unwanted)? {
+            return failed(t, why);
+        }
+        t["commit"] = json!(head(&dir)?);
+    }
+    // All that is gone since the card began, so that you see it when you are asked.
+    if let Some(base) = t["base"].as_str() {
+        t["deleted"] = json!(paths(&dir, &["diff", "--name-only", "-M", "--diff-filter=D", "-z", base, "HEAD"])?);
+    }
+    if builds == 1 && t["commit"] == before.as_str() {
         return failed(t, "nothing was committed".into());
     }
     if !locked {

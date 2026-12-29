@@ -131,6 +131,7 @@ case "$1 $2" in
   'pr list') if [ -e "$d/pr" ]; then echo '[{"number":12,"url":"https://github.com/example/bill/pull/12","isCrossRepository":false}]'; else echo '[]'; fi ;;
   'pr create') : > "$d/pr"; echo https://github.com/example/bill/pull/12 ;;
   'pr edit') ;;
+  'issue create') sleep 0.3; echo https://github.com/example/bill/issues/13 ;;
   *) exit 1 ;;
 esac
 "#;

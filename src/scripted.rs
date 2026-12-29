@@ -107,13 +107,16 @@ fn plan(prompt: &str) -> Res<Value> {
     let p: Value = serde_json::from_str(prompt.rfind("\n\n{").map(|n| &prompt[n..]).unwrap_or("")).map_err(|e| e.to_string())?;
     let idea = s(&p, "idea");
     if !Regex::new(r"(?i)\bbill\b").unwrap().is_match(idea) {
-        return Ok(json!({"question": "", "options": [], "cards": [{"title": head(idea, 80), "text": idea, "checks": ["It does what the idea asks"]}]}));
+        return Ok(json!({"question": "", "options": [], "cards": [{"title": head(idea, 80), "text": idea, "checks": ["It does what the idea asks"]}], "suggestions": []}));
     }
     if array(&p, "answers").is_empty() {
-        return Ok(json!({"question": "A bill of 10.00 for three people does not divide evenly. Who pays the extra cent?", "options": ["The first person", "Nobody: round down"], "cards": []}));
+        return Ok(
+            json!({"question": "A bill of 10.00 for three people does not divide evenly. Who pays the extra cent?", "options": ["The first person", "Nobody: round down"], "cards": [], "suggestions": []}),
+        );
     }
     let cards: Vec<Value> = CARDS.iter().map(|c| json!({"title": c.title, "text": c.text, "checks": c.checks})).collect();
-    Ok(json!({"question": "", "options": [], "cards": cards}))
+    let more = idea.contains("new issues").then(|| json!({"title": "Remember who paid last", "text": "So that friends can take turns. See #1, @someone."}));
+    Ok(json!({"question": "", "options": [], "cards": cards, "suggestions": more.into_iter().collect::<Vec<_>>()}))
 }
 fn commit(cwd: &Path, message: &str) -> Res<()> {
     git(cwd, &["add", "-A"])?;

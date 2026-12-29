@@ -222,3 +222,53 @@ fn an_issue_is_one_card_for_good() {
     }
     assert_eq!((b.b.state["cards"].as_object().unwrap().len(), &b.b.state["cards"]["c2"]["from"]), (2, &json!("#7")));
 }
+#[test]
+fn an_issue_that_is_too_big_is_planned_as_several_cards_and_comes_back_if_that_is_dropped() {
+    let mut b = board();
+    b.say(json!({"add": {"title": "Make it better", "text": "- [ ] faster", "checks": ["faster", "smaller"], "issue": 7}}));
+    let r = b.say(json!({"move": "c2", "do": "plan"}));
+    assert_eq!((&r["to"], &r["payload"]["idea"]), (&json!(["plan"]), &json!("Make it better\n\n- [ ] faster\n- [ ] smaller")));
+    assert_eq!(b.b.state["cards"]["c2"]["column"], "Planned");
+    let about = |b: &B, i: &str| json!({"id": i, "turn": b.b.state["ideas"][i]["turn"]});
+    let a = about(&b, "i3");
+    b.say(json!({"lost": a, "code": "timeout", "neuron": "plan"}));
+    b.say(json!(format!("drop (i3#{})", b.b.state["ideas"]["i3"]["turn"])));
+    assert_eq!(b.b.state["cards"]["c2"]["column"], "Backlog");
+
+    b.say(json!({"move": "c2", "do": "plan"}));
+    let a = about(&b, "i4");
+    let sly = json!({"title": "One", "issue": 9, "into": ["c1"]});
+    b.say(json!({"card": a, "cards": [sly, {"title": "Two"}], "suggestions": [{"title": "Later", "text": "Some day"}, {"title": " "}]}));
+    let (whole, one) = (&b.b.state["cards"]["c2"], &b.b.state["cards"]["c5"]);
+    assert_eq!((&whole["into"], &whole["why"]), (&json!(["c5", "c6"]), &json!("Split into c5, c6.")));
+    assert_eq!((&one["of"], one.get("issue"), one.get("into"), &one["column"]), (&json!(7), None, None, &json!("Backlog")));
+    assert_eq!(b.b.state["ideas"]["i4"]["why"], "2 cards, 1 suggestion");
+    // It is one issue for good, and one that was split is not started or split again.
+    b.say(json!({"add": {"title": "Make it better", "issue": 7}}));
+    for what in ["ready", "plan"] {
+        assert_eq!(b.say(json!({"move": "c2", "do": what})), Value::Null);
+    }
+    assert_eq!((b.b.state["cards"].as_object().unwrap().len(), due(&b.b.state)), (4, None));
+}
+#[test]
+fn a_suggestion_waits_for_a_person_and_is_decided_once() {
+    let mut b = board();
+    b.say(json!({"idea": "What else?"}));
+    let a = json!({"id": "i2", "turn": 1});
+    b.say(json!({"card": a, "cards": [], "suggestions": [{"title": "A", "text": "a"}, {"title": "B"}]}));
+    assert_eq!((&b.b.state["ideas"]["i2"]["column"], b.b.state["cards"].as_object().unwrap().len()), (&json!("Planned"), 1));
+    b.say(json!({"suggestion": "s3", "do": "card"}));
+    b.say(json!({"suggestion": "s3", "do": "card"}));
+    b.say(json!({"suggestion": "s4", "do": "posted", "url": "https://example.com/1"}));
+    b.say(json!({"suggestion": "s4", "do": "card"}));
+    let state = &b.b.state;
+    assert_eq!((state["cards"].as_object().unwrap().len(), &state["cards"]["c5"]["text"]), (2, &json!("a")));
+    assert_eq!((&state["suggestions"]["s3"]["column"], &state["suggestions"]["s4"]["column"]), (&json!("Card"), &json!("Posted")));
+}
+#[test]
+fn what_a_card_deletes_is_said_when_you_are_asked() {
+    let mut b = board();
+    b.start();
+    b.say(json!({"card": b.about(), "id": "c1", "commit": "abc", "deleted": ["old.js"], "verified": {"passed": true, "checks": []}}));
+    assert_eq!(b.ok()["payload"]["notes"][1], "It deletes old.js");
+}
