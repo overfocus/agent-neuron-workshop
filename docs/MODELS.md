@@ -23,7 +23,7 @@ and may not work right with others.
 {
   "openrouter": { "key": "…", "models": ["qwen/qwen3-coder"] },
   "gateway": { "env": { "ANTHROPIC_BASE_URL": "https://models.example.com", "ANTHROPIC_AUTH_TOKEN": "…" } },
-  "mine": { "command": ["node", "/path/to/my-agent.mjs"] }
+  "mine": { "command": ["/path/to/my-agent"] }
 }
 ```
 

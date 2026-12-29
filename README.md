@@ -13,26 +13,21 @@ result. Then it stops and asks you. Nothing is merged without your yes, your `ma
 
 This runs the whole thing on a made-up project, with scripts in place of the agents. No account, no model, no cost.
 
-You need [Node](https://nodejs.org) 22 or later, git, and [Rust](https://rustup.rs) to install the engine that runs it:
+You need git and [Rust](https://rustup.rs), which builds it once, in a minute or two. It is one program, with everything in it:
 
 ```sh
-cargo install --git https://github.com/overfocus/agent-neuron --rev 23def81308ec1696f0afa4d6bf27fe6a6c42970b --locked agent-neuron-engine-rs
-
-git clone https://github.com/overfocus/agent-neuron-workshop
-cd agent-neuron-workshop
-npm install
-npm run demo -- --open
+cargo install --git https://github.com/overfocus/agent-neuron-workshop --locked
+neuron-workshop demo
 ```
 
 Try the idea "let friends split a bill", and start the cards it makes. One gets sent back by a reviewer, and one gets stuck
-because its builder changed a locked test. You decide what happens. `--open` opens the page on a Mac; elsewhere, open the address it prints.
+because its builder changed a locked test. You decide what happens. Open the address it prints.
 
 ## Use it on a project of yours
 
 This one costs money: the agents are [Claude Code](https://claude.com/claude-code), on your account. You say how much they may spend.
 
 ```sh
-npm link                                                  # once: it makes the command `neuron-workshop`
 neuron-workshop start ~/code/my-project                   # the first time: it asks what it needs to know, and opens it
 neuron-workshop open ~/code/my-project --limit 3 --page   # at most about $3, until you close it
 neuron-workshop close ~/code/my-project
@@ -75,7 +70,8 @@ neuron-workshop open ~/code/my-project --limit 3 --github --page
 It needs [`gh`](https://cli.github.com), signed in, and a remote `origin` on GitHub. `start` sets both up. Without `--github`, nothing is read or pushed.
 An issue comes in once: what is changed or commented there later does not reach the card.
 
-**Prefer the terminal?** [agent-neuron-workshop-tui](https://github.com/overfocus/agent-neuron-workshop-tui) shows the same board there.
+**Prefer the terminal?** `neuron-workshop watch ~/code/my-project` shows the same board there, with keys. Publishing and bringing in
+the latest have no keys yet: use `neuron-workshop publish` and `latest`.
 
 ## Pick your own team
 
@@ -91,7 +87,11 @@ Claude, a free model on your own computer, anything on OpenRouter, or a program 
 
 Four real cards, all small, all with Claude Sonnet, on 2026-12-28. One was a function in the demo's project ($0.65 with planning). The other three
 are the start of the terminal program ($1.15, $1.72 and $1.76, without planning). Every one was right on its first build, and one stopped before that because an
-agent left a file behind. So work that is sent back, or runs out of money, has only been seen with scripts. It has only been run on a Mac.
+agent left a file behind. The workshop was still a Node program then.
+
+Since it is one Rust program: two small C++ cards, on 2026-12-29 ($0.81 and $0.57), both right on their first build. The first came from a
+GitHub issue and went out as a pull request.
+So work that is sent back, or runs out of money, has only been seen with scripts. It has only been run on a Mac.
 
 ## Limits
 
@@ -111,9 +111,9 @@ agent left a file behind. So work that is sent back, or runs out of money, has o
 
 ## How it is made
 
-It is one [agent-neuron](https://github.com/overfocus/agent-neuron) network. It plugs in two others as they are:
-[a factory](https://github.com/overfocus/agent-neuron-factory) that writes the tests first and then the code, and
-[a reviewer](https://github.com/overfocus/agent-neuron-pr) that gives each risky part of a change its own question. `npm install`
-fetches both. [How it works](docs/HOW-IT-WORKS.md) has the steps, the caps on each call, and how a program can drive it.
+It is one [agent-neuron](https://github.com/overfocus/agent-neuron) network, with the engine that runs it built in. The steps of the build come
+from [agent-neuron-factory](https://github.com/overfocus/agent-neuron-factory) and those of the review from
+[agent-neuron-pr](https://github.com/overfocus/agent-neuron-pr), both ported to Rust. Those two are still programs of their own, and a fix in one
+does not reach the other by itself. [How it works](docs/HOW-IT-WORKS.md) has the steps, the caps on each call, and how a program can drive it.
 
-`npm run check` runs the tests: free, about 20 seconds. MIT licence.
+`cargo test --release` runs the tests: free, about a minute once it is built. MIT licence.
