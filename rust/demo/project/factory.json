@@ -1,0 +1,1 @@
+{ "test": "sh test.sh", "run": ["sh"], "locked": ["test.sh"] }

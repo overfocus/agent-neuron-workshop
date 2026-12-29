@@ -1,0 +1,7 @@
+{
+  "plan": { "model": "sonnet", "usd": 0.5 },
+  "tests": { "model": "sonnet", "usd": 1 },
+  "build": { "model": "sonnet", "usd": 1.5 },
+  "verify": { "model": "sonnet", "usd": 0.5 },
+  "review": { "model": "sonnet", "usd": 0.25 }
+}

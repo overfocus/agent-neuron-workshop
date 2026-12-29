@@ -1,0 +1,196 @@
+//! The board's rules, without an engine: a signal in, what is asked next out.
+use serde_json::{Value, json};
+use std::cell::Cell;
+use std::sync::{Arc, Mutex};
+use workshop::board::{Board, due, fresh_state};
+
+struct B {
+    b: Board,
+    usd: Arc<Mutex<f64>>,
+    old: Cell<i64>,
+}
+fn board() -> B {
+    let usd = Arc::new(Mutex::new(1.0));
+    let u = usd.clone();
+    let mut b = B { b: Board { state: fresh_state(), tries: 3, limit: 5.0, spent: Box::new(move |_| *u.lock().unwrap()), now: Box::new(|| 1) }, usd, old: Cell::new(0) };
+    b.say(json!({"add": {"title": "A card", "text": "Do it", "checks": ["it works"]}}));
+    b
+}
+impl B {
+    fn say(&mut self, v: Value) -> Value {
+        self.b.decide(&v).unwrap_or(Value::Null)
+    }
+    fn card(&self) -> &Value {
+        &self.b.state["cards"]["c1"]
+    }
+    fn about(&self) -> Value {
+        json!({"id": "c1", "turn": self.card()["turn"]})
+    }
+    fn press(&mut self, what: &str) -> Value {
+        self.say(json!(format!("{what} (c1#{})", self.card()["turn"])))
+    }
+    fn lost(&mut self, code: &str, neuron: &str) -> Value {
+        self.say(json!({"lost": self.about(), "code": code, "neuron": neuron}))
+    }
+    fn start(&mut self) -> Value {
+        self.say(json!({"move": "c1", "do": "ready"}));
+        self.say(json!({"next": true}))
+    }
+    fn built(&mut self, passed: bool) -> Value {
+        self.say(json!({"card": self.about(), "id": "c1", "branch": "feat/factory-c1", "commit": "abc", "verified": {"passed": passed, "checks": ["it works"]}}))
+    }
+    fn reviewed(&mut self, findings: Value, unchecked: Value) -> Value {
+        self.say(json!({"card": self.about(), "review": {"findings": findings, "touched": ["errors"], "unchecked": unchecked, "skipped": [], "rest": []}}))
+    }
+    fn ok(&mut self) -> Value {
+        self.reviewed(json!([]), json!([]))
+    }
+}
+fn finding(serious: bool) -> Value {
+    json!([{"door": "errors", "path": "a.mjs", "at": 3, "text": "catch {}", "problem": "It hides an error.", "serious": serious}])
+}
+
+#[test]
+fn a_card_is_built_reviewed_approved_and_merged_each_under_its_own_key() {
+    let mut b = board();
+    assert_eq!(b.start()["to"], json!(["bench"]));
+    let r = b.built(true);
+    assert_eq!((&r["to"], &r["replaces"], &r["payload"]["commit"]), (&json!(["review"]), &json!("c1"), &json!("abc")));
+    assert_eq!(b.ok()["to"], json!(["approve"]));
+    assert_eq!(b.press("land")["to"], json!(["land"]));
+    let about = b.about();
+    assert_eq!(b.say(json!({"card": about, "commit": "def"})), Value::Null);
+    assert_eq!((&b.card()["column"], &b.card()["commit"]), (&json!("Done"), &json!("def")));
+}
+#[test]
+fn one_card_at_a_time_the_highest_priority_first_until_it_is_merged_or_stuck() {
+    let mut b = board();
+    b.say(json!({"add": {"title": "Sooner", "priority": 5}}));
+    for id in ["c1", "c2"] {
+        b.say(json!({"move": id, "do": "ready"}));
+    }
+    b.say(json!({"next": true}));
+    assert_eq!(b.b.state["cards"]["c2"]["column"], "Building");
+    assert_eq!(b.say(json!({"next": true})), Value::Null);
+    let turn = b.b.state["cards"]["c2"]["turn"].clone();
+    b.say(json!({"lost": {"id": "c2", "turn": turn}, "code": "timeout", "neuron": "build"}));
+    assert_eq!(b.b.state["cards"]["c2"]["column"], "Stuck");
+    assert_eq!(due(&b.b.state).unwrap()["id"], "c1");
+}
+#[test]
+fn a_serious_finding_sends_it_back_and_a_small_one_comes_back_as_a_card() {
+    let mut b = board();
+    b.start();
+    b.built(true);
+    let r = b.reviewed(finding(true), json!([]));
+    assert_eq!(r["to"], json!(["bench"]));
+    assert_eq!(r["payload"]["findings"][0], "a.mjs:3 It hides an error. [errors]");
+    b.built(true);
+    assert_eq!(b.reviewed(finding(false), json!([]))["to"], json!(["approve"]));
+    b.press("land");
+    let about = b.about();
+    b.say(json!({"card": about, "commit": "def"}));
+    let c2 = &b.b.state["cards"]["c2"];
+    assert!(c2["title"].as_str().unwrap().starts_with("Look at a.mjs"));
+    assert_eq!(c2["from"], "c1");
+}
+#[test]
+fn a_card_that_is_still_not_right_after_three_builds_asks_a_person() {
+    let mut b = board();
+    b.start();
+    assert_eq!(b.built(false)["to"], json!(["bench"]));
+    assert_eq!(b.built(false)["to"], json!(["bench"]));
+    assert_eq!(b.built(false)["to"], json!(["help"]));
+    assert_eq!(b.card()["column"], "Stuck");
+    assert_eq!(b.press("on")["to"], json!(["bench"]));
+}
+#[test]
+fn a_card_at_its_spending_limit_asks_a_person_before_the_next_call() {
+    let mut b = board();
+    b.start();
+    *b.usd.lock().unwrap() = 4.97; // too little is left for another call
+    assert_eq!(b.built(true)["to"], json!(["help"]));
+    assert_eq!(b.card()["why"], "It has cost $4.97, and its limit is $5.00.");
+    assert_eq!(b.card()["asking"]["buttons"], json!([["more", "Let it cost $5.00 more"], ["drop", "Drop the card"]]));
+    assert_eq!(b.press("more")["to"], json!(["review"]));
+    assert_eq!(b.card()["limit"], 10.0);
+    b.lost("inner", "review");
+    assert_eq!(b.press("again")["to"], json!(["bench"]));
+}
+#[test]
+fn a_review_nobody_answered_is_not_a_pass() {
+    let mut b = board();
+    b.start();
+    b.built(true);
+    assert_eq!(b.reviewed(json!([]), json!(["errors"]))["to"], json!(["help"]));
+}
+#[test]
+fn a_build_is_not_cut_and_a_review_is() {
+    let mut b = board();
+    b.start();
+    assert_eq!(b.say(json!({"move": "c1", "do": "back"})), Value::Null);
+    assert_eq!(b.card()["column"], "Building");
+    assert_eq!(b.built(true), Value::Null); // its result goes nowhere
+    assert_eq!(b.card()["column"], "Backlog");
+    b.start();
+    b.built(true);
+    let late = b.about();
+    assert_eq!(b.say(json!({"move": "c1", "do": "back"}))["to"], json!(["stop"]));
+    assert_eq!(b.say(json!({"card": late, "review": {"findings": []}})), Value::Null);
+    assert_eq!(b.card()["column"], "Backlog");
+}
+#[test]
+fn a_button_of_an_older_question_does_nothing() {
+    let mut b = board();
+    b.start();
+    b.built(true);
+    b.ok();
+    b.old.set(b.card()["turn"].as_i64().unwrap());
+    b.say(json!({"move": "c1", "do": "redo", "note": "Use fewer words"}));
+    assert_eq!(b.card()["task"]["findings"][0], "The person who approves says: Use fewer words");
+    assert_eq!(b.say(json!(format!("land (c1#{})", b.old.get()))), Value::Null);
+    assert_eq!(b.card()["column"], "Building");
+}
+#[test]
+fn a_merge_that_was_cut_off_is_asked_again_once_then_a_person_is() {
+    let mut b = board();
+    b.start();
+    b.built(true);
+    b.ok();
+    b.press("land");
+    assert_eq!(b.lost("unknown", "land")["to"], json!(["land"]));
+    assert_eq!(b.lost("unknown", "land")["to"], json!(["help"]));
+}
+#[test]
+fn an_unanswered_question_is_asked_again() {
+    let mut b = board();
+    b.start();
+    b.built(true);
+    b.ok();
+    let r = b.lost("timeout", "approve");
+    assert_eq!(r["to"], json!(["approve"]));
+    assert_eq!(r["payload"]["options"][0]["text"], format!("land (c1#{})", b.card()["turn"]));
+}
+#[test]
+fn an_idea_may_be_answered_with_a_question_and_the_answer_goes_back_to_the_planner() {
+    let mut b = board();
+    assert_eq!(b.say(json!({"idea": "Something"}))["to"], json!(["plan"]));
+    let about = |b: &B| json!({"id": "i2", "turn": b.b.state["ideas"]["i2"]["turn"]});
+    let a = about(&b);
+    assert_eq!(b.say(json!({"card": a, "question": "Which?", "options": ["This", "That"], "cards": []}))["to"], json!(["help"]));
+    let press = json!(format!("option1 (i2#{})", b.b.state["ideas"]["i2"]["turn"]));
+    assert_eq!(b.say(press)["payload"]["answers"], json!([{"question": "Which?", "answer": "That"}]));
+    let a = about(&b);
+    b.say(json!({"card": a, "question": "", "options": [], "cards": [{"title": "One"}, {"title": "Two"}]}));
+    assert_eq!(b.b.state["ideas"]["i2"]["column"], "Planned");
+    let cards = &b.b.state["cards"];
+    assert!(cards["c3"]["priority"].as_i64() > cards["c4"]["priority"].as_i64());
+}
+#[test]
+fn an_issue_is_one_card_for_good() {
+    let mut b = board();
+    for _ in 0..2 {
+        b.say(json!({"add": {"title": "From GitHub", "issue": 7}}));
+    }
+    assert_eq!((b.b.state["cards"].as_object().unwrap().len(), &b.b.state["cards"]["c2"]["from"]), (2, &json!("#7")));
+}
