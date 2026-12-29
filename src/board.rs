@@ -85,6 +85,9 @@ fn ideas_in(p: &Value) -> Vec<Value> {
     array(p, "suggestions").iter().filter(|x| !text(&x["title"]).trim().is_empty()).take(MAX_SUGGESTIONS).cloned().collect()
 }
 
+/// How the reason begins when a check could not run because of the checkout or the machine.
+pub const UNCHECKED: &str = "the change could not be checked, because of the setup and not the change";
+
 pub struct Board {
     pub state: Value,
     /// Builds a card may have before it asks you.
@@ -200,6 +203,17 @@ impl Board {
     fn unlocked(task: &Value) -> bool {
         is(&task["stopped"]) && is(&task["worktree"]) && !is(&task["tests"]) && s(task, "why").starts_with("the tests could not be locked")
     }
+    /// The code is there and committed, but its check could not run here: nothing says that the code is wrong.
+    pub fn unchecked(task: &Value) -> bool {
+        is(&task["stopped"]) && is(&task["commit"]) && s(task, "why").starts_with(UNCHECKED)
+    }
+    /// The task goes on from where it was stopped.
+    fn resume(&mut self, id: &str) {
+        if let Some(t) = self.it(id)["task"].as_object_mut() {
+            t.shift_remove("stopped");
+            t.shift_remove("why");
+        }
+    }
     fn stuck(&mut self, id: &str, why: &str, notes: Vec<String>) -> Out {
         let c = self.get(id);
         let task = &c["task"];
@@ -212,6 +226,10 @@ impl Board {
         } else {
             if is(task) && !is(&task["stopped"]) {
                 buttons.push(b("on", if c["at"] == "review" { "Review it again" } else { "Go on with it" }));
+            }
+            if Self::unchecked(task) {
+                buttons.push(b("check", "Check it again"));
+                buttons.push(b("pass", "I checked it myself: go on to the review"));
             }
             if Self::unlocked(task) {
                 buttons.push(b("keep", "Keep its tests and write the code"));
@@ -279,8 +297,9 @@ impl Board {
             return self.rest(id, &to, "");
         }
         if is(&task["stopped"]) {
-            let why = if task["why"].is_null() { "The build stopped.".into() } else { line(&text(&task["why"]), 600) };
-            return self.stuck(id, &why, vec![]);
+            let why = if task["why"].is_null() { "The build stopped.".into() } else { line(&text(&task["why"]), 1000) };
+            let notes = if Self::unchecked(&task) { lines(&task["verified"]["checks"], 12) } else { vec![] };
+            return self.stuck(id, &why, notes);
         }
         if task["verified"]["passed"] != true {
             let mut why = lines(&task["verified"]["checks"], 12);
@@ -308,6 +327,9 @@ impl Board {
         if !deleted.is_empty() {
             let more = deleted.len().saturating_sub(20);
             notes.push(format!("It deletes {}{}", deleted.iter().take(20).cloned().collect::<Vec<_>>().join(", "), if more > 0 { format!(" and {more} more") } else { String::new() }));
+        }
+        if self.get(id)["task"]["verified"]["person"] == true {
+            notes.push("Its check could not run here, and you said that you checked it yourself.".into());
         }
         notes.extend(array(&self.get(id)["task"]["verified"], "checks").iter().map(|x| format!("Checked: {}", text(x))));
         notes.extend(open.iter().map(|f| format!("Noted by a reviewer: {}", says(f))));
@@ -473,6 +495,17 @@ impl Board {
             c["why"] = json!("");
             return self.build(id);
         }
+        if ["check", "pass"].contains(&what) && Self::unchecked(&self.get(id)["task"]) {
+            self.resume(id);
+            let c = self.it(id);
+            c["why"] = json!("");
+            if what == "pass" {
+                c["task"]["verified"]["person"] = json!(true);
+                return self.review(id);
+            }
+            c["task"]["recheck"] = json!(true);
+            return self.build(id);
+        }
         if self.get(id)["at"] == "review" {
             return self.review(id);
         }
@@ -540,7 +573,8 @@ impl Board {
             "redo" => {
                 let note = text(&p["note"]);
                 let task = &self.get(id)["task"];
-                if !note.trim().is_empty() && is(task) && !is(&task["stopped"]) && at(&["Approve", "Stuck"]) {
+                if !note.trim().is_empty() && is(task) && (!is(&task["stopped"]) || Self::unchecked(task)) && at(&["Approve", "Stuck"]) {
+                    self.resume(id);
                     let mut said = array(self.get(id), "sentBack").to_vec();
                     said.push(json!(line(&note, 2000)));
                     let c = self.it(id);

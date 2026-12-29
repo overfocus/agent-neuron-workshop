@@ -121,6 +121,10 @@ pub fn build(shop: &Shop, call: Call) -> Res<Option<Value>> {
     if call.payload["stopped"] == true {
         return Ok(Some(json!({"payload": call.payload})));
     }
+    // Only the check is asked again: the code is there.
+    if call.payload["recheck"] == true {
+        return Ok(Some(json!({"payload": without(&call.payload, &["recheck", "verified"])})));
+    }
     // What failed the last build is shown to this one, and is not a verdict on it.
     let mut t = without(&call.payload, &["verified"]);
     let mut shown = t.clone();
@@ -205,7 +209,7 @@ pub fn verify(shop: &Shop, call: Call) -> Res<Option<Value>> {
         t["verified"] = json!({"passed": j.value["passed"] == true && setup.is_empty(), "checks": j.value["checks"], "commit": t["commit"]});
         // Building the same change again would not mend the checkout.
         if !setup.is_empty() {
-            return stopped(t, format!("the change could not be checked, because of the setup and not the change: {setup}"));
+            return stopped(t, format!("{}: {setup}", crate::board::UNCHECKED));
         }
     }
     t["leftovers"] = json!(untracked(&dir)?);

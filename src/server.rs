@@ -141,7 +141,7 @@ impl Page {
                 tidy(json!({
                     "id": c["id"], "title": c["title"], "text": c["text"], "checks": c["checks"], "priority": c["priority"], "column": c["column"], "why": if waits.is_some() { json!(waits) } else { c["why"].clone() }, "waits": waits, "tries": c["tries"], "since": c["since"],
                     "usd": (w.spent(c["id"].as_str()) - held).max(0.0), "held": held, "limit": c["limit"], "from": c["from"], "issue": c["issue"], "into": c["into"], "sentBack": c["sentBack"], "built": task["built"]["summary"], "files": task["built"]["files"], "of": c["of"], "wish": c["wish"], "branch": if done { json!(w.branch) } else { task["branch"].clone() },
-                    "changed": c["commit"].is_string() || task["commit"].is_string(), "redo": asks && task.is_object() && task["stopped"] != true, "ask": if asks { &c["asking"] } else { &Value::Null },
+                    "changed": c["commit"].is_string() || task["commit"].is_string(), "redo": asks && task.is_object() && (task["stopped"] != true || crate::board::Board::unchecked(task)), "ask": if asks { &c["asking"] } else { &Value::Null },
                 }))
             })
             .collect();

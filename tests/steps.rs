@@ -315,6 +315,15 @@ fn a_check_that_writes_or_could_not_be_done_did_not_pass() {
     let t = w.go(w.task());
     assert_eq!((&t["verified"]["passed"], &t["stopped"]), (&json!(false), &json!(true)));
     has(s(&t, "why"), "setup and not the change: cc: not found");
+    // Asked to check it again, nobody writes code: the same commit is judged once more.
+    w.does("verify", CHECKED);
+    let mut again = t.clone();
+    for k in ["stopped", "why"] {
+        again.as_object_mut().unwrap().shift_remove(k);
+    }
+    again["recheck"] = json!(true);
+    let after = w.go(again);
+    assert_eq!((&after["verified"]["passed"], &after["commit"], &after["builds"], &after["recheck"]), (&json!(true), &t["commit"], &t["builds"], &Value::Null));
 }
 
 const DONE: &str = "result '{\"report\":\"done\"}'";

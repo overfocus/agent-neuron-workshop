@@ -111,6 +111,8 @@ So work that is sent back, or runs out of money, has only been seen with scripts
   you when you are asked to approve. Never a test or a locked file: those you delete yourself. One agent left a temporary file behind, and its
   tests could not be used. They are told now not to make one. If it happens again, the stuck card offers to keep its tests: the
   file is moved to `left/` in the workshop's folder, and the tests are checked again before they are locked.
+- **A check that could not run here does not cost you the code.** The stuck card offers to check it again, to go on because you checked
+  it yourself, or to send it back with a note.
 - **A build that runs out of money starts again from nothing.** What it did so far is kept on its branch, and not used.
 - **A build cannot be stopped halfway.** "Stop" waits until it is over.
 - **Planning is not part of a card's limit,** only of the workshop's, if you gave it one.
