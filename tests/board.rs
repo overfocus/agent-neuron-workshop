@@ -152,6 +152,34 @@ fn a_button_of_an_older_question_does_nothing() {
     assert_eq!(b.card()["column"], "Building");
 }
 #[test]
+fn every_reason_you_gave_stays_with_the_card_whatever_sends_it_back_next() {
+    let mut b = board();
+    let r = b.start();
+    assert_eq!(r["payload"]["sentBack"], Value::Null);
+    let to_approve = |b: &mut B| {
+        b.built(true);
+        b.ok()
+    };
+    to_approve(&mut b);
+    let r = b.say(json!({"move": "c1", "do": "redo", "note": "Use fewer words"}));
+    assert_eq!(r["payload"]["sentBack"], json!(["Use fewer words"]));
+    // The next build fails its check, and the one after that is sent back by a reviewer.
+    let r = b.built(false);
+    assert_eq!((&r["payload"]["findings"], &r["payload"]["sentBack"]), (&json!(["it works"]), &json!(["Use fewer words"])));
+    b.built(true);
+    assert_eq!(b.reviewed(finding(true), json!([]))["payload"]["sentBack"], json!(["Use fewer words"]));
+    // You are reminded of it when you are asked again, and a second reason does not replace the first.
+    assert_eq!(to_approve(&mut b)["payload"]["notes"][1], "You sent it back before: Use fewer words");
+    let both = json!(["Use fewer words", "No jokes"]);
+    assert_eq!(b.say(json!({"move": "c1", "do": "redo", "note": "No jokes"}))["payload"]["sentBack"], both);
+    // Started again from nothing, only the work is forgotten.
+    b.lost("timeout", "build");
+    assert_eq!(b.press("again")["payload"]["sentBack"], both);
+    // The reasons alone are no work to go on with.
+    b.lost("timeout", "build");
+    assert_eq!(b.card()["asking"]["buttons"], json!([["again", "Start it again from nothing"], ["drop", "Drop the card"]]));
+}
+#[test]
 fn a_merge_that_was_cut_off_is_asked_again_once_then_a_person_is() {
     let mut b = board();
     b.start();

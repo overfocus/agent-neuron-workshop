@@ -12,6 +12,8 @@
 - **Your `main` is safe.** Finished cards go into a branch called `workshop`. Your own checkout is left alone, and nothing is pushed unless you publish.
 - **One card at a time,** so each starts from what the last one left. A stuck card lets the next one go ahead.
 - **It stops and asks** after three builds of a card, or when the card reaches its limit, $3 unless you say otherwise.
+- **Your reasons stay with the card.** Everything you said when you sent it back goes to each next builder and check, whichever model
+  has the job, and you see it again when you are asked to approve. The reviewers are not told: they judge only the lines.
 - **A small finding is not lost.** Once the card is merged, it comes back as a card of its own.
 - **You can close it.** Open it again, and questions are asked again; a build that was cut off waits for you as a stuck card.
 

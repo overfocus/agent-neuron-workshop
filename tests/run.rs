@@ -199,6 +199,40 @@ fn an_agent_of_your_own_builds_a_whole_card_swapped_while_the_workshop_is_open()
     has(&o.why(&id), "broken: it ended with 4: out of tokens");
 }
 
+/// Its first check fails, and gives the build to another agent at that very moment.
+const SWAPS: &str = r#"#!/bin/sh
+in=$(cat)
+printf '%s\n' "$in" >> "$1"
+case $in in
+  *'"job":"build"'*) echo '# mended' >> src/owes.sh; git add -A; git commit -q -m Mend; a='{"summary":"mended","files":[],"tests":""}' ;;
+  *) if [ -e "$1.once" ]; then a='{"passed":true,"checks":["ok"],"setup":""}'; else
+      : > "$1.once"; echo '{"build":"mine:other","verify":"mine:other"}' > "$2"; a='{"passed":false,"checks":["the name is printed twice"],"setup":""}'
+    fi ;;
+esac
+echo "{\"answer\":$a,\"usd\":0.03}"
+"#;
+#[test]
+fn a_model_of_another_provider_is_told_why_you_sent_it_back_also_after_a_failed_check() {
+    let o = Open::new();
+    let own = o.dir.program("own", SWAPS);
+    o.dir.put("agents.json", &json!({"mine": {"command": [own, o.dir.at("asked"), o.home.join("models.json")]}}).to_string());
+    let id = o.start("Say what each person owes");
+    o.gets(&id, "Approve");
+    o.w.give("verify", "mine:some-model").unwrap();
+    let turn = o.w.card(&id)["turn"].as_i64().unwrap();
+    o.w.go_with(&id, "redo", json!({"note": "Never print a currency sign"}));
+    until(40_000, || (o.w.card(&id)["turn"].as_i64() > Some(turn)).then_some(())).unwrap();
+    o.gets(&id, "Approve");
+    let jobs: Vec<Value> = o.dir.read("asked").lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!(jobs.iter().map(|j| s(j, "job")).collect::<Vec<_>>(), ["verify", "build", "verify"]);
+    // The first builder was another agent, and this one has no session of it: all it knows is in the task.
+    has(s(&jobs[1], "prompt"), "the name is printed twice");
+    for j in &jobs {
+        has(s(j, "prompt"), "Never print a currency sign");
+    }
+    has(&o.w.card(&id)["asking"]["notes"].to_string(), "You sent it back before: Never print a currency sign");
+}
+
 const CPP: [(&str, &str); 5] = [
     ("factory.json", "{ \"test\": \"make test\", \"run\": [\"make\"], \"locked\": [\"Makefile\"] }\n"),
     (".gitignore", "build/\n"),

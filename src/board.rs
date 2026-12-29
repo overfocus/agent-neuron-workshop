@@ -202,11 +202,15 @@ impl Board {
         }
         self.it(id)["tries"] = json!(tries + 1);
         let (title, body) = (s(&c, "title"), s(&c, "text"));
-        let task = if is(&c["task"]) {
+        let mut task = if is(&c["task"]) {
             c["task"].clone()
         } else {
             json!({"id": id, "risk": "normal", "route": [], "log": [], "sessions": {}, "totals": {}, "ask": format!("{title}\n\n{body}"), "spec": {"text": if body.is_empty() { title } else { body }, "checks": c["checks"]}})
         };
+        // `findings` is only why it came back this time. What the person said is kept on the card, for whoever builds it next.
+        if !array(&c, "sentBack").is_empty() {
+            task["sentBack"] = c["sentBack"].clone();
+        }
         self.send(id, "Building", "bench", task, s(&c, "why"))
     }
     fn fresh(&mut self, id: &str) -> Out {
@@ -267,7 +271,8 @@ impl Board {
             let why = format!("The reviewer sent it back: {}", serious[0]);
             return self.redo(id, serious, &why);
         }
-        let mut notes: Vec<String> = array(&self.get(id)["task"]["verified"], "checks").iter().map(|x| format!("Checked: {}", text(x))).collect();
+        let mut notes: Vec<String> = array(self.get(id), "sentBack").iter().map(|x| format!("You sent it back before: {}", text(x))).collect();
+        notes.extend(array(&self.get(id)["task"]["verified"], "checks").iter().map(|x| format!("Checked: {}", text(x))));
         notes.extend(open.iter().map(|f| format!("Noted by a reviewer: {}", says(f))));
         if !unchecked.is_empty() {
             notes.push(format!("NOT CHECKED, the reviewer failed: {}", unchecked.iter().map(text).collect::<Vec<_>>().join(", ")));
@@ -423,7 +428,11 @@ impl Board {
                 let note = text(&p["note"]);
                 let task = &self.get(id)["task"];
                 if !note.trim().is_empty() && is(task) && !is(&task["stopped"]) && at(&["Approve", "Stuck"]) {
-                    self.it(id)["tries"] = json!(0);
+                    let mut said = array(self.get(id), "sentBack").to_vec();
+                    said.push(json!(line(&note, 2000)));
+                    let c = self.it(id);
+                    c["sentBack"] = json!(said);
+                    c["tries"] = json!(0);
                     return self.redo(id, vec![format!("The person who approves says: {}", line(&note, 2000))], &format!("You sent it back: {}", line(&note, 200)));
                 }
             }
