@@ -11,5 +11,6 @@ export const REVIEW_NETWORK = file('agent-neuron-pr/network/pr.network.json');
 export { serve } from 'agent-neuron-factory/factory/serve.mjs';
 export { claude } from 'agent-neuron-factory/factory/claude.mjs';
 export { git, install, lock, problemWith, run } from 'agent-neuron-factory/factory/lock.mjs';
+export { project, testCommand } from 'agent-neuron-factory/factory/project.mjs';
 export { change } from 'agent-neuron-pr/lib/change.mjs';
 export { engine } from 'agent-neuron-pr/lib/review.mjs';
