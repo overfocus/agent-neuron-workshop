@@ -2,7 +2,7 @@
 use serde_json::{Value, json};
 use std::cell::Cell;
 use std::sync::{Arc, Mutex};
-use workshop::board::{Board, due, fresh_state};
+use workshop::board::{Board, due, fresh_state, waits};
 use workshop::util::s;
 
 struct B {
@@ -290,4 +290,50 @@ fn what_a_builder_suggests_is_asked_about_once_even_if_the_card_is_built_again()
     b.say(json!({"move": "c1", "do": "redo", "note": "Again"}));
     build(&mut b);
     assert_eq!((all(&b).len(), &b.b.state["cards"]["c1"]["column"], &b.b.state["suggestions"][&id]["column"]), (1, &json!("Approve"), &json!("Dropped")));
+}
+#[test]
+fn the_cards_of_a_plan_wait_for_each_other_unless_a_person_says_otherwise() {
+    let mut b = board();
+    b.say(json!({"idea": "Save the world"}));
+    let card = |t: &str| json!({"title": t, "checks": ["it works"]});
+    b.say(json!({"card": {"id": "i2", "turn": 1}, "cards": [card("One"), card("Two"), card("Three")], "suggestions": [{"title": "Later", "text": "x"}]}));
+    for id in ["c4", "c5"] {
+        b.say(json!({"move": id, "do": "ready"}));
+    }
+    // The first is not even started: the others would be built without it.
+    let why = |b: &B, id: &str| waits(&b.b.state, &b.b.state["cards"][id]);
+    assert_eq!((due(&b.b.state), why(&b, "c3")), (None, None));
+    assert_eq!(why(&b, "c5").unwrap(), "Waits for c3, which comes before it in the same plan.");
+    b.say(json!({"move": "c3", "do": "ready"}));
+    assert_eq!(due(&b.b.state).unwrap()["id"], "c3");
+    for (column, next) in [("Building", None), ("Stuck", None), ("Backlog", None), ("Done", Some("c4")), ("Dropped", Some("c4"))] {
+        b.b.state["cards"]["c3"]["column"] = json!(column);
+        assert_eq!(due(&b.b.state).map(|c| c["id"].as_str().unwrap()), next, "{column}");
+    }
+    // Others are not held back by it, and neither is one that you let go.
+    b.b.state["cards"]["c3"]["column"] = json!("Stuck");
+    b.say(json!({"move": "c1", "do": "ready"}));
+    assert_eq!(due(&b.b.state).unwrap()["id"], "c1");
+    b.say(json!({"move": "c1", "do": "back"}));
+    b.say(json!({"move": "c5", "do": "anyway"}));
+    assert_eq!(due(&b.b.state).unwrap()["id"], "c5");
+
+    // A suggestion is a line of text until somebody says how to tell that it is done.
+    b.say(json!({"suggestion": "s6", "do": "card"}));
+    b.say(json!({"move": "c7", "do": "anyway"}));
+    assert!(why(&b, "c7").unwrap().starts_with("Waits for a check"));
+    b.say(json!({"edit": {"id": "c7", "title": "Later", "text": "x", "checks": ["it is there"]}}));
+    assert_eq!(why(&b, "c7"), None);
+}
+#[test]
+fn a_person_is_told_once_of_each_question() {
+    let mut told = workshop::notify::Notices::default();
+    let mut state = json!({"cards": {"c1": {"id": "c1", "title": "One", "column": "Building", "turn": 1}}, "ideas": {"i2": {"id": "i2", "title": "Two", "column": "Asking", "turn": 1}}});
+    let line = |a: &str, b: &str| (a.to_string(), b.to_string());
+    assert_eq!(told.fresh(&state), [line("Has a question for you", "Two (i2)")]);
+    state["cards"]["c1"]["column"] = json!("Approve");
+    assert_eq!(told.fresh(&state), [line("Ready for your yes", "One (c1)")]);
+    assert!(told.fresh(&state).is_empty());
+    state["cards"]["c1"]["turn"] = json!(4);
+    assert_eq!(told.fresh(&state).len(), 1);
 }

@@ -8,6 +8,7 @@ use std::process::{Command, Stdio, exit};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use workshop::home::{Open, browse, exe, home_of, open_at, open_project, private_dir, projects, user};
+use workshop::notify::{self, Notices};
 use workshop::server::{ask, listed};
 use workshop::start::{Person, start};
 use workshop::util::{Res, array, dollars, on_path, s, sleep};
@@ -31,6 +32,7 @@ const USAGE: &str = "neuron-workshop: from an idea to merged code, with your yes
   --branch <name>   where finished cards go, chosen the first time (default: workshop)
   --github          take in GitHub issues that you label \"workshop\", and let you publish. Remembered; --no-github forgets it
   --page            open the page too (macOS)
+  --quiet           no notifications (macOS)
   --stay            run in this terminal until Ctrl-C";
 
 fn fail(why: impl std::fmt::Display) -> ! {
@@ -60,6 +62,7 @@ struct Given {
     now: bool,
     yes: bool,
     headless: bool,
+    quiet: bool,
 }
 fn given(args: Vec<String>) -> Res<Given> {
     let mut g = Given::default();
@@ -81,6 +84,7 @@ fn given(args: Vec<String>) -> Res<Given> {
             "--now" => g.now = true,
             "--yes" => g.yes = true,
             "--headless" => g.headless = true,
+            "--quiet" => g.quiet = true,
             f if f.starts_with('-') => return Err(format!("there is no option {f}")),
             _ => g.words.push(flag),
         }
@@ -114,8 +118,17 @@ fn stay(folder: &Path, g: &Given) -> Res<()> {
         if std::io::stdout().is_terminal() { " Ctrl-C closes it." } else { "" }
     );
     on_stop();
+    let project = w.repo.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut notices = Notices::default();
+    let mut looked = std::time::Instant::now();
     while !w.over() && !STOPPED.load(Ordering::SeqCst) {
         sleep(50);
+        if !g.quiet && looked.elapsed().as_millis() >= 1000 {
+            looked = std::time::Instant::now();
+            for n in notices.fresh(&w.state()) {
+                notify::show(&project, &n);
+            }
+        }
     }
     w.close();
     p.wait();
@@ -142,6 +155,9 @@ fn open(folder: &Path, g: &Given) -> Res<()> {
     }
     if let Some(on) = g.github {
         c.arg(if on { "--github" } else { "--no-github" });
+    }
+    if g.quiet {
+        c.arg("--quiet");
     }
     // A process of its own, in a session of its own: closing the terminal, or whatever else started this, does not end it.
     unsafe {

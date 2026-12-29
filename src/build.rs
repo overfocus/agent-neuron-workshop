@@ -176,7 +176,7 @@ pub fn build(shop: &Shop, call: Call) -> Res<Option<Value>> {
     let live = Live::begin(&shop.home, s(&t, "id"), "run-tests", &command.join(" "), None);
     let r = run(&dir, &command, RUN_MS, &call.stop)?;
     if !r.ok {
-        live.did("failed", &r.why);
+        live.failed(&r.why);
     }
     drop(live);
     // What a test run leaves behind is not the next builder's doing.

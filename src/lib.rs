@@ -12,6 +12,7 @@ pub mod lock;
 pub mod merge;
 pub mod models;
 pub mod neurons;
+pub mod notify;
 pub mod project;
 pub mod purse;
 pub mod review;

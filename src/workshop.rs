@@ -278,9 +278,11 @@ impl Workshop {
     pub fn suggestion(&self, id: &str) -> Option<Value> {
         self.state()["suggestions"].get(id).filter(|i| i["column"] == "Suggested").cloned()
     }
-    /// "card", "drop" or "posted", with its address. Waits until the board has it.
-    pub fn suggested(&self, id: &str, what: &str, url: &str) {
-        self.send("moves", json!({"suggestion": id, "do": what, "url": url}));
+    /// "card" (`more` may have a title, a text and checks), "drop" or "posted" (`more` has its `url`). Waits until the board has it.
+    pub fn suggested(&self, id: &str, what: &str, mut more: Value) {
+        more["suggestion"] = json!(id);
+        more["do"] = json!(what);
+        self.send("moves", more);
         for _ in 0..250 {
             if self.over() || self.suggestion(id).is_none() {
                 return;

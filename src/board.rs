@@ -51,12 +51,26 @@ fn says(f: &Value) -> String {
 pub fn fresh_state() -> Value {
     json!({"next": 1, "cards": {}, "ideas": {}})
 }
+/// Why a ready card is not started yet. The cards of one plan build on each other, so each waits for those before it, unless a
+/// person says otherwise. And an agent's suggestion is one line until somebody says how to tell that it is done.
+pub fn waits(state: &Value, c: &Value) -> Option<String> {
+    let planned = s(c, "from").starts_with('i');
+    if (planned || c["suggested"] == true) && array(c, "checks").is_empty() {
+        return Some("Waits for a check: press Edit, and say how to tell that it is done.".into());
+    }
+    if !planned || c["free"] == true {
+        return None;
+    }
+    let nth = |c: &Value| s(c, "id").trim_start_matches('c').parse::<i64>().unwrap_or(0);
+    let before = all(state, "cards").filter(|o| o["from"] == c["from"] && nth(o) < nth(c) && !["Done", "Dropped"].contains(&s(o, "column")));
+    before.min_by_key(|o| nth(o)).map(|o| format!("Waits for {}, which comes before it in the same plan.", s(o, "id")))
+}
 /// The next card to start, or none: none is ready, or one is still being worked on.
 pub fn due(state: &Value) -> Option<&Value> {
     if all(state, "cards").any(|c| BUSY.contains(&s(c, "column"))) {
         return None;
     }
-    let mut ready: Vec<&Value> = all(state, "cards").filter(|c| c["column"] == "Ready").collect();
+    let mut ready: Vec<&Value> = all(state, "cards").filter(|c| c["column"] == "Ready" && waits(state, c).is_none()).collect();
     ready.sort_by_key(|c| (-number(&c["priority"]), number(&c["since"])));
     ready.first().copied()
 }
@@ -394,7 +408,9 @@ impl Board {
         let it = self.state["suggestions"].get(id).filter(|i| i["column"] == "Suggested")?.clone();
         let to = match s(p, "do") {
             "card" => {
-                self.add(&json!({"title": it["title"], "text": it["text"]}), s(&it, "from"));
+                let or = |k: &str| if is(&p[k]) { p[k].clone() } else { it[k].clone() };
+                let new = self.add(&json!({"title": or("title"), "text": or("text"), "checks": p["checks"]}), s(&it, "from"))?;
+                self.it(&new)["suggested"] = json!(true);
                 "Card"
             }
             "drop" => "Dropped",
@@ -496,6 +512,11 @@ impl Board {
         match s(p, "do") {
             "priority" if at(&["Backlog", "Ready"]) => self.it(id)["priority"] = json!(number(&p["priority"])),
             "plan" if at(&["Backlog"]) => return self.split(id),
+            // Now, and not after the cards before it in its plan.
+            "anyway" if at(&["Backlog", "Ready"]) => {
+                self.it(id)["free"] = json!(true);
+                return self.rest(id, "Ready", "");
+            }
             "ready" if at(&["Backlog", "Dropped"]) => return self.rest(id, "Ready", ""),
             what @ ("back" | "drop") => {
                 let to = if what == "drop" { "Dropped" } else { "Backlog" };

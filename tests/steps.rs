@@ -233,6 +233,8 @@ fn what_an_agent_does_is_kept_in_words_and_nothing_is_running_afterwards() {
         does(json!({"type": "text", "text": "I look\nfirst."})),
         does(json!({"type": "thinking", "thinking": "hidden"})),
         does(json!({"type": "tool_use", "name": "Edit", "input": {"file_path": file, "new_string": "the content"}})),
+        does(json!({"type": "tool_use", "name": "Bash", "input": {"command": format!("cd {} && npm test", w.d.at("repo").display())}})),
+        does(json!({"type": "tool_use", "name": "Bash", "input": {"command": "sed -n 1,9p src/a", "description": "Look at a"}})),
     ];
     w.does("build", &builds(&format!("{} cp \"$W/../home/live/\"*.json \"$W/seen\"; echo two >> src/a; {SAVE}", acts.join(" "))));
     let t = w.go(w.task());
@@ -241,7 +243,8 @@ fn what_an_agent_does_is_kept_in_words_and_nothing_is_running_afterwards() {
     let did = workshop::live::history(&home, "c1");
     let of = |job: &str| did.iter().filter(|l| l["job"] == job).map(|l| (s(l, "kind").to_string(), s(l, "text").to_string())).collect::<Vec<_>>();
     let line = |k: &str, t: &str| (k.to_string(), t.to_string());
-    assert_eq!(of("build")[1..], [line("said", "I look first."), line("did", "Change src/a"), line("ended", "")]);
+    assert_eq!(of("build")[1..], [line("said", "I look first."), line("did", "Change src/a"), line("did", "Run npm test"), line("did", "Look at a"), line("ended", "")]);
+    assert_eq!(did.iter().find(|l| l["text"] == "Look at a").unwrap()["full"], "sed -n 1,9p src/a");
     assert!(!of("run-tests").is_empty());
     assert_eq!(did.iter().rfind(|l| l["job"] == "build").unwrap()["usd"], 1.0);
     assert!(!json!(did).to_string().contains("the content"));
