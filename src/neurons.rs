@@ -1,6 +1,7 @@
 //! One neuron of a run: `neuron-workshop neuron <name>`, started by the engine, told where it is by WORKSHOP.
 use crate::agent::{self, Ask, READ, Shop, object};
 use crate::board::{Board, fresh_state};
+use crate::live::Live;
 use crate::lock::{self, TEST_FILE, install, problem_with, untracked};
 use crate::merge::{Merge, merge_tested};
 use crate::project::test_command;
@@ -104,6 +105,7 @@ fn bench(shop: &Shop, call: Call) -> Res<Option<Value>> {
             git(&shop.repo, &["branch", "-m", &branch, &format!("{branch}-try{n}")])?;
         }
     }
+    let _live = Live::begin(&shop.home, id, "setup", "", None);
     git(&shop.repo, &["worktree", "add", "-q", "-b", &branch, &text(&dir), &shop.branch])?;
     install(&dir, &call.stop).map_err(|why| format!("the dependencies could not be installed: {why}"))?;
     let base = lock::head(&dir)?;
@@ -182,6 +184,7 @@ fn land(shop: &Shop, call: Call) -> Res<Option<Value>> {
         ff: false,
         command: (!command.is_empty()).then_some(command),
     };
+    let _live = Live::begin(&shop.home, id, "merge", "", None);
     match merge_tested(&merge, &call.stop)? {
         Ok(at) => done(&at),
         Err(why) => clash(why),

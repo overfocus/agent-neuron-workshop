@@ -60,9 +60,11 @@ neuron-workshop open ~/code/my-project --limit 3 --github --page
 
 - **Issues come in as cards.** Put the label `workshop` on an open issue. It turns up in the backlog within a minute, and its
   task list becomes the card's checks. You start it, as any card.
+- **You see what is being done.** The page shows the step, how long it takes and what the agent does at the moment. "Details" on a card
+  has all it did before. What was spent and what is only set aside for a running call are told apart.
 - **A big issue can be planned first.** Press "Plan it as several cards", and the planner splits it. The pull request closes the issue
   once all of its cards are merged. If you drop one of them, close the issue yourself.
-- **New ideas can become issues.** Ask for them in the issue or the idea, and the planner lists them. You read each one, and then post it
+- **New ideas can become issues.** Ask for them in the issue or the idea, and the planner or the builder lists them. You read each one, and then post it
   as an issue, make it a card, or drop it. Nothing is posted by itself.
 - **Only your own label counts.** Anyone can write an issue on a public project, and agents act on its text. So a label that somebody
   else set is left out, and so is an issue that was edited after you labelled it. The page says so.

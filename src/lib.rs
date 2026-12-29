@@ -7,6 +7,7 @@ pub mod demo;
 pub mod github;
 pub mod home;
 pub mod http;
+pub mod live;
 pub mod lock;
 pub mod merge;
 pub mod models;

@@ -66,6 +66,11 @@ pub fn under_way(state: &Value) -> Vec<Value> {
     cards.chain(all(state, "ideas").filter(|i| ["Planning", "Asking"].contains(&s(i, "column")))).map(|c| json!({"id": c["id"], "turn": c["turn"]})).collect()
 }
 
+/// What an agent would do later, of those that have a name.
+fn ideas_in(p: &Value) -> Vec<Value> {
+    array(p, "suggestions").iter().filter(|x| !text(&x["title"]).trim().is_empty()).take(MAX_SUGGESTIONS).cloned().collect()
+}
+
 pub struct Board {
     pub state: Value,
     /// Builds a card may have before it asks you.
@@ -296,6 +301,8 @@ impl Board {
             notes.push(format!("No reviewer looked at: {}", array(r, "rest").iter().map(|x| s(x, "path")).collect::<Vec<_>>().join(", ")));
         }
         notes.push(format!("It cost {}.", dollars((self.spent)(id))));
+        let ideas = ideas_in(&self.get(id)["task"]["built"]);
+        self.suggest(id, &ideas);
         self.ask(id, "Approve", "approve", "May this be merged into the project branch?", notes, vec![b("land", "Merge it"), b("drop", "Drop the card")])
     }
     fn landed(&mut self, id: &str, p: &Value) -> Out {
@@ -341,7 +348,7 @@ impl Board {
             return self.ask(id, "Asking", "help", &question, vec![], buttons);
         }
         let made: Vec<Value> = array(p, "cards").iter().take(MAX_CARDS).cloned().collect();
-        let ideas: Vec<Value> = array(p, "suggestions").iter().filter(|x| !text(&x["title"]).trim().is_empty()).take(MAX_SUGGESTIONS).cloned().collect();
+        let ideas = ideas_in(p);
         if made.is_empty() && ideas.is_empty() {
             return self.ask(id, "Asking", "help", "The planner made no cards.", vec![], vec![b("again", "Ask it again"), drop]);
         }
@@ -358,10 +365,7 @@ impl Board {
                 into.push(new);
             }
         }
-        for i in &ideas {
-            let new = self.next_id('s');
-            self.state["suggestions"][&new] = json!({"id": new, "title": line(&text(&i["title"]), 120), "text": line(&text(&i["text"]), 4000), "from": id, "column": "Suggested"});
-        }
+        self.suggest(id, &ideas);
         let count = |n: usize, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
         let mut why = count(made.len(), "card");
         if !ideas.is_empty() {
@@ -373,7 +377,18 @@ impl Board {
         }
         self.rest(id, "Planned", &why)
     }
-    /// What a person does with something the planner suggested. Posting it is done elsewhere, and only noted here.
+    /// Puts ideas for later before a person. One that a card had before, such as in its last try, is not asked about again.
+    fn suggest(&mut self, from: &str, ideas: &[Value]) {
+        for i in ideas {
+            let title = line(&text(&i["title"]), 120);
+            let known = self.state["suggestions"].as_object().is_some_and(|m| m.values().any(|x| x["from"] == from && x["title"] == title.as_str()));
+            if !known {
+                let new = self.next_id('s');
+                self.state["suggestions"][&new] = json!({"id": new, "title": title, "text": line(&text(&i["text"]), 4000), "from": from, "column": "Suggested"});
+            }
+        }
+    }
+    /// What a person does with something an agent suggested. Posting it is done elsewhere, and only noted here.
     fn suggested(&mut self, p: &Value) -> Out {
         let id = s(p, "suggestion");
         let it = self.state["suggestions"].get(id).filter(|i| i["column"] == "Suggested")?.clone();

@@ -6,4 +6,6 @@ If `tests` has `files`, they were written for this change before its code and ar
 
 Keep the change to what the task asks. Run the repository's own tests or checks where they exist. A `factory.json` says which commands you may run there: its `test` and its `run`. Never change that file: that ends the task. You cannot delete a file: list the files or folders the change no longer needs in `delete`, as paths from the repository's root, and they are deleted and committed after you. Only what git has; a test or a locked file in it and nothing is deleted. Otherwise leave it empty. Commit your work on this branch with a clear message: an uncommitted change is lost, and any file left uncommitted sends the build back. Never push and never touch `main`.
 
-`summary` says what you changed; `files` lists the files; `tests` says what you ran and what it showed.
+`suggestions` are ideas for later: if the task asks for new features, ideas or new issues, give each as a `title` and a `text` that says what it would do and for whom, at most eight, and build none of them. A person decides which are posted as issues, where anyone may read them, so put nothing private in, and never try to post one yourself. Otherwise leave it empty.
+
+`summary` is read by the person who decides whether this is merged: say first, in a sentence or two of plain words, what is different now, and then what you did not do or could not check; `files` lists the files; `tests` says what you ran and what it showed.

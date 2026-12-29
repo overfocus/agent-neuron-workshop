@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 use std::cell::Cell;
 use std::sync::{Arc, Mutex};
 use workshop::board::{Board, due, fresh_state};
+use workshop::util::s;
 
 struct B {
     b: Board,
@@ -271,4 +272,22 @@ fn what_a_card_deletes_is_said_when_you_are_asked() {
     b.start();
     b.say(json!({"card": b.about(), "id": "c1", "commit": "abc", "deleted": ["old.js"], "verified": {"passed": true, "checks": []}}));
     assert_eq!(b.ok()["payload"]["notes"][1], "It deletes old.js");
+}
+#[test]
+fn what_a_builder_suggests_is_asked_about_once_even_if_the_card_is_built_again() {
+    let mut b = board();
+    b.start();
+    let built = json!({"summary": "Done", "suggestions": [{"title": "Later", "text": "Some day"}, {"title": ""}]});
+    let build = |b: &mut B| {
+        b.say(json!({"card": b.about(), "id": "c1", "commit": "abc", "built": built, "verified": {"passed": true, "checks": []}}));
+        b.ok();
+    };
+    build(&mut b);
+    let all = |b: &B| b.b.state["suggestions"].as_object().unwrap().clone();
+    assert_eq!(all(&b).values().map(|x| (s(x, "title"), s(x, "from"))).collect::<Vec<_>>(), [("Later", "c1")]);
+    let id = all(&b).keys().next().unwrap().clone();
+    b.say(json!({"suggestion": id, "do": "drop"}));
+    b.say(json!({"move": "c1", "do": "redo", "note": "Again"}));
+    build(&mut b);
+    assert_eq!((all(&b).len(), &b.b.state["cards"]["c1"]["column"], &b.b.state["suggestions"][&id]["column"]), (1, &json!("Approve"), &json!("Dropped")));
 }

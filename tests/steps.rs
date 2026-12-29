@@ -225,6 +225,41 @@ fn what_a_builder_no_longer_needs_is_deleted_for_it_but_never_a_test_or_by_a_pat
     }
 }
 #[test]
+fn what_an_agent_does_is_kept_in_words_and_nothing_is_running_afterwards() {
+    let does = |c: Value| format!("say '{}';", json!({"type": "assistant", "message": {"content": [c]}}));
+    let w = W::usual("");
+    let file = w.d.at("repo/src/a");
+    let acts = [
+        does(json!({"type": "text", "text": "I look\nfirst."})),
+        does(json!({"type": "thinking", "thinking": "hidden"})),
+        does(json!({"type": "tool_use", "name": "Edit", "input": {"file_path": file, "new_string": "the content"}})),
+    ];
+    w.does("build", &builds(&format!("{} cp \"$W/../home/live/\"*.json \"$W/seen\"; echo two >> src/a; {SAVE}", acts.join(" "))));
+    let t = w.go(w.task());
+    assert_eq!(t["verified"]["passed"], true);
+    let home = w.d.at("home");
+    let did = workshop::live::history(&home, "c1");
+    let of = |job: &str| did.iter().filter(|l| l["job"] == job).map(|l| (s(l, "kind").to_string(), s(l, "text").to_string())).collect::<Vec<_>>();
+    let line = |k: &str, t: &str| (k.to_string(), t.to_string());
+    assert_eq!(of("build")[1..], [line("said", "I look first."), line("did", "Change src/a"), line("ended", "")]);
+    assert!(!of("run-tests").is_empty());
+    assert_eq!(did.iter().rfind(|l| l["job"] == "build").unwrap()["usd"], 1.0);
+    assert!(!json!(did).to_string().contains("the content"));
+    let seen: Value = serde_json::from_str(&std::fs::read_to_string(w.d.at("w/seen")).unwrap()).unwrap();
+    assert_eq!((&seen["who"], &seen["job"]), (&json!("c1"), &json!("build"))); // while it ran
+    assert!(workshop::live::running(&home).is_empty());
+    assert_eq!(workshop::purse::held(&home, None), 0.0);
+
+    // One that says nothing about its cost stays at its cap, and that is told apart.
+    let w = W::usual("");
+    w.does("any", "begin; exit 3");
+    let _ = w.ask(5000);
+    let home = w.d.at("home");
+    assert!(workshop::purse::held(&home, None) > 0.0 && workshop::purse::held(&home, None) == workshop::purse::spent(&home, None));
+    has(&json!(workshop::live::history(&home, "c1")).to_string(), "exited 3");
+}
+
+#[test]
 fn what_is_not_committed_is_not_built() {
     for (what, why) in
         [("echo two >> src/a".to_string(), "not committed: src/a"), (format!("echo two >> src/a; {SAVE} touch forgotten"), "not committed: forgotten"), ("true".into(), "nothing was committed")]
