@@ -295,7 +295,7 @@ function draw() {
   ].filter(Boolean) : []));
   // Drawing again must not take the keyboard away from the button it is on.
   const spot = document.activeElement?.dataset?.spot, left = $('cols').scrollLeft;
-  $('where').textContent = view.project ? `${view.note ? `${view.note} ` : ''}Finished cards go into the branch "${view.branch}" of ${view.project}. It never touches main, and ${view.github ? 'pushes only when you publish' : 'never pushes'}. Planning included: ${money(view, view.running?.length)}${view.total !== undefined ? `, limit $${view.total.toFixed(2)}` : ''}.` : '';
+  $('where').textContent = view.project ? `${view.note ? `${view.note} ` : ''}Finished cards go into the branch "${view.branch}" of ${view.project}. It never touches main, and ${view.github ? 'pushes only when you publish' : 'never pushes'}. ${view.total === undefined ? `Planning included: ${money(view, view.running?.length)}.` : `Since you opened it: ${money({ ...view, usd: Math.max(0, view.usd - view.before) }, view.running?.length)}, of the $${(view.total - view.before).toFixed(2)} you allowed. $${view.usd.toFixed(2)} in all.`}` : '';
   $('queue').textContent = forecast(view.queue);
   $('queue').style.color = view.queue?.each * view.queue?.cards > view.queue?.left ? 'var(--warn)' : '';
   const planning = view.ideas.filter((i) => i.column === 'Planning');
@@ -311,18 +311,32 @@ $('add').onclick = () => form(null);
 $('publish').onclick = () => trade('publish');
 $('latest').onclick = () => trade('latest');
 $('idea').onsubmit = async (e) => { e.preventDefault(); const box = e.target.elements.text; if (await act({ do: 'idea', text: box.value })) box.value = ''; };
-const events = new EventSource(`events?t=${T}`);
-let drawn = '', lost = false;
-events.onmessage = (e) => {
-  view = JSON.parse(e.data);
+let events, drawn = '', lost = false, heard = Date.now();
+function news(text) {
+  heard = Date.now();
+  view = JSON.parse(text);
   if (lost) { lost = false; say(''); }
   if (view.over) say('The workshop is closed.');
   drawNow();
   // Signs of life come all the time. The rest is drawn only when it changed, or a click could miss its button.
   const rest = JSON.stringify({ ...view, running: (view.running ?? []).map((r) => r.id) });
-  if (rest !== drawn) { drawn = rest; draw(); }
-};
-events.onerror = () => { if (!view.over) { lost = true; view.running = []; drawNow(); say('The workshop does not answer. It may be closed: this page tries again by itself.'); } };
+  if (rest !== drawn) { draw(); drawn = rest; } // noted only once it is drawn
+}
+function listen() {
+  events?.close();
+  events = new EventSource(`events?t=${T}`);
+  events.onmessage = (e) => news(e.data);
+  events.onerror = silent;
+}
+/** A browser may put a page to sleep, or keep a message back. So the page also asks: when you look at it, and when it hears nothing. */
+async function catchUp() {
+  if (view.over) return;
+  try { news(await (await fetch(`view?t=${T}`, { cache: 'no-store' })).text()); } catch { silent(); }
+}
+for (const [on, what] of [[document, 'visibilitychange'], [window, 'focus'], [window, 'pageshow']]) on.addEventListener(what, () => { if (!document.hidden) catchUp(); });
+setInterval(() => { if (Date.now() - heard > 8000 && !view.over) { heard = Date.now(); catchUp(); listen(); } }, 2000);
+function silent() { if (!view.over) { lost = true; view.running = []; drawNow(); say('The workshop does not answer. It may be closed: this page tries again by itself.'); } }
+listen();
 draw();
 </script>
 </body>

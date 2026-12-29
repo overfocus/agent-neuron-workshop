@@ -29,6 +29,9 @@ pub struct Page {
 }
 
 /// Without the fields that have no value.
+/// How often a page is told what it should know already.
+const AGAIN: Duration = Duration::from_secs(3);
+
 fn tidy(mut v: Value) -> Value {
     if let Some(m) = v.as_object_mut() {
         m.retain(|_, x| !x.is_null())
@@ -145,7 +148,7 @@ impl Page {
         let suggestions: Vec<Value> = all("suggestions").into_iter().filter(|i| i["column"] == "Suggested").collect();
         let held = w.held(None);
         // What the ready cards may cost, going by those that are done.
-        let ready = cards.iter().filter(|c| c["column"] == "Ready").count();
+        let ready = cards.iter().filter(|c| c["column"] == "Ready" && !array(c, "checks").is_empty()).count();
         let costs: Vec<f64> = cards.iter().filter(|c| c["column"] == "Done").filter_map(|c| c["usd"].as_f64()).filter(|n| *n > 0.0).collect();
         let queue = w.total.filter(|_| ready > 0).map(|t| {
             let each = (!costs.is_empty()).then(|| costs.iter().sum::<f64>() / costs.len() as f64);
@@ -153,7 +156,7 @@ impl Page {
         });
         let name = w.repo.file_name().map(|n| n.to_string_lossy().into_owned());
         tidy(json!({
-            "project": name, "branch": w.branch, "note": self.note, "over": w.over(), "usd": (w.spent(None) - held).max(0.0), "held": held, "queue": queue, "running": w.running(), "total": w.total, "models": w.models(), "offers": *self.offers.lock().unwrap(),
+            "project": name, "branch": w.branch, "note": self.note, "over": w.over(), "usd": (w.spent(None) - held).max(0.0), "held": held, "before": w.before, "queue": queue, "running": w.running(), "total": w.total, "models": w.models(), "offers": *self.offers.lock().unwrap(),
             "github": w.github.get().map(|g| g.view()), "ideas": ideas, "cards": cards, "suggestions": suggestions,
         }))
         .to_string()
@@ -272,15 +275,22 @@ impl Page {
                 ),
                 include_str!("page.html")
             ),
+            ("GET", "/view") => {
+                self.look();
+                let now = self.now.lock().unwrap().clone();
+                format!("{}{now}", head("200 OK", "Content-Type: application/json\r\nCache-Control: no-store\r\n"))
+            }
             ("GET", "/events") => {
                 out.write_all(head("200 OK", "Content-Type: text/event-stream\r\nCache-Control: no-store\r\n").as_bytes()).map_err(e)?;
                 let mut told = String::new();
                 loop {
                     let mut now = self.now.lock().unwrap();
-                    while *now == told && !self.over() {
-                        now = self.changed.wait(now).unwrap();
+                    // Said again now and then: a page that missed the last thing would otherwise not hear until the next.
+                    let since = Instant::now();
+                    while *now == told && !self.over() && since.elapsed() < AGAIN {
+                        now = self.changed.wait_timeout(now, AGAIN).unwrap().0;
                     }
-                    if *now == told {
+                    if *now == told && self.over() {
                         return Ok(());
                     }
                     told = now.clone();
