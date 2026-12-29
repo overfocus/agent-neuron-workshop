@@ -26,6 +26,7 @@
   #said { min-height: 1.4em; color: var(--warn); font-size: 14px; }
   .ask { background: var(--card); border: 2px solid var(--mark); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; max-width: 900px; overflow-wrap: anywhere; }
   .ask.stuck { border-color: var(--warn); }
+  .ask.idea { border: 1px solid var(--line); }
   .ask ul { margin: 6px 0; padding-left: 18px; font-size: 14px; }
   .row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   #cols { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(180px, 1fr); gap: 8px; overflow-x: auto; padding: 14px 20px 20px; }
@@ -87,7 +88,9 @@ async function act(body, meanwhile = '') {
   } catch { say('The workshop is closed.'); return false; }
 }
 const button = (spot, text, onclick, cls = '') => { const b = el('button', { type: 'button', textContent: text, onclick, className: cls }); b.dataset.spot = `${spot} ${text}`; return b; };
-const columnOf = (c) => ({ Landing: 'Approve', Dropped: 'Done' })[c.column] ?? c.column;
+/** One that was split waits in the backlog until all it became is merged. */
+const whole = (c) => (c.into ?? []).every((id) => view.cards.find((x) => x.id === id)?.column === 'Done');
+const columnOf = (c) => (c.column === 'Planned' ? (c.into && whole(c) ? 'Done' : 'Backlog') : { Landing: 'Approve', Dropped: 'Done' }[c.column] ?? c.column);
 
 async function showDiff(c) {
   const text = await (await fetch(`diff?t=${T}&id=${c.id}`)).text();
@@ -141,10 +144,28 @@ function drawAsk(it) {
   if (it.redo) row.append(button(it.id, 'Send it back, and say why', () => sendBack(it)));
   return el('div', { className: `ask${it.column === 'Stuck' ? ' stuck' : ''}` }, el('b', { textContent: it.title }), el('span', { className: 'soft', textContent: `  ${it.id}` }), el('p', { textContent: why }), notes?.length ? el('ul', {}, ...notes.map((n) => el('li', { textContent: n }))) : null, row);
 }
+/** Shows the issue as it would be, and where, before it is posted. */
+function post(i) {
+  const g = view.github;
+  $('otitle').textContent = `Post this as an issue of ${g.slug}, which is ${g.visibility}`;
+  $('owhat').textContent = `An agent wrote it, so read it first. It gets no label: to have it built, label it "${g.label}" yourself.`;
+  $('olist').textContent = `${i.title}\n\n${i.text}`;
+  $('olist').hidden = $('ogo').hidden = false;
+  $('ogo').textContent = 'Post it';
+  $('out').returnValue = '';
+  $('out').onclose = () => { if ($('out').returnValue === 'go') act({ do: 'suggestion', id: i.id, to: 'issue' }, 'Posting…'); };
+  $('out').showModal();
+}
+function drawSuggestion(i) {
+  const to = (text, where) => button(i.id, text, () => act({ do: 'suggestion', id: i.id, to: where }));
+  return el('div', { className: 'ask idea' }, el('b', { textContent: i.title }), el('span', { className: 'soft', textContent: `  suggested by the planner, from ${i.from}` }), el('p', { textContent: i.text }),
+    el('div', { className: 'row' }, view.github ? button(i.id, 'Post it as an issue…', () => post(i)) : null, to('Make it a card', 'card'), to('Drop it', 'drop')));
+}
 function drawCard(c) {
   const row = el('div', { className: 'row' });
   const move = (text, what, more) => row.append(button(c.id, text, () => act({ do: what, id: c.id, ...more })));
   if (['Backlog', 'Dropped'].includes(c.column)) move('Start it', 'ready');
+  if (c.column === 'Backlog' && !/^i/.test(c.from)) move('Plan it as several cards', 'plan'); // not one that came from a plan
   if (c.column === 'Ready') { move('Sooner', 'priority', { priority: c.priority + 1 }); move('Not yet', 'back'); }
   if (['Backlog', 'Ready'].includes(c.column)) row.append(button(c.id, 'Edit', () => form(c)));
   if (c.column === 'Backlog') move('Drop', 'drop');
@@ -185,7 +206,7 @@ function draw() {
   const spot = document.activeElement?.dataset?.spot, left = $('cols').scrollLeft;
   $('where').textContent = view.project ? `${view.note ? `${view.note} ` : ''}Finished cards go into the branch "${view.branch}" of ${view.project}. It never touches main, and ${view.github ? 'pushes only when you publish' : 'never pushes'}. Spent so far, planning included: $${view.usd.toFixed(2)}${view.total !== undefined ? ` of $${view.total.toFixed(2)}` : ''}.` : '';
   const planning = view.ideas.filter((i) => i.column === 'Planning');
-  $('you').replaceChildren(...[...view.ideas, ...view.cards].filter((x) => x.ask).map(drawAsk), ...planning.map((i) => el('p', { className: 'soft', textContent: `Being planned: ${i.title}` })));
+  $('you').replaceChildren(...[...view.ideas, ...view.cards].filter((x) => x.ask).map(drawAsk), ...(view.suggestions ?? []).map(drawSuggestion), ...planning.map((i) => el('p', { className: 'soft', textContent: `Being planned: ${i.title}` })));
   $('cols').replaceChildren(...COLUMNS.map(([name, rule]) => {
     const cards = view.cards.filter((c) => columnOf(c) === name).sort((a, b) => (['Backlog', 'Ready'].includes(name) ? b.priority - a.priority : 0) || a.since - b.since);
     return el('section', { className: 'col', ariaLabel: name }, el('h2', {}, `${name} ${cards.length || ''} `, el('small', { className: 'soft', textContent: rule })), ...cards.map(drawCard));

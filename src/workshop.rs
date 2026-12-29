@@ -263,6 +263,21 @@ impl Workshop {
         self.send("moves", more);
     }
 
+    /// Something the planner suggested, while nobody has decided on it.
+    pub fn suggestion(&self, id: &str) -> Option<Value> {
+        self.state()["suggestions"].get(id).filter(|i| i["column"] == "Suggested").cloned()
+    }
+    /// "card", "drop" or "posted", with its address. Waits until the board has it.
+    pub fn suggested(&self, id: &str, what: &str, url: &str) {
+        self.send("moves", json!({"suggestion": id, "do": what, "url": url}));
+        for _ in 0..250 {
+            if self.over() || self.suggestion(id).is_none() {
+                return;
+            }
+            sleep(20);
+        }
+    }
+
     fn desk(&self, method: &str, path: &str, body: Option<&str>) -> Res<(u16, Value)> {
         let (port, token) = &self.desk;
         let headers = [("x-desk-token", token.clone()), ("origin", format!("http://127.0.0.1:{port}"))];

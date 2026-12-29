@@ -69,7 +69,9 @@ fn plan(shop: &Shop, call: Call) -> Res<Option<Value>> {
     let p = call.payload;
     let t = json!({"type": "string"});
     let list = json!({"type": "array", "items": t});
-    let schema = object(json!({"question": t, "options": list, "cards": {"type": "array", "items": object(json!({"title": t, "text": t, "checks": list}))}}));
+    let schema = object(
+        json!({"question": t, "options": list, "cards": {"type": "array", "items": object(json!({"title": t, "text": t, "checks": list}))}, "suggestions": {"type": "array", "items": object(json!({"title": t, "text": t}))}}),
+    );
     let prompt = format!("{}\n{}\n", include_str!("../prompts/plan.md"), serde_json::to_string_pretty(&json!({"idea": p["idea"], "answers": p["answers"]})).unwrap());
     // On the project branch, not on whatever you have checked out.
     let dir = shop.home.join("work/plan");
@@ -79,7 +81,7 @@ fn plan(shop: &Shop, call: Call) -> Res<Option<Value>> {
         git(&shop.repo, &["worktree", "add", "-q", "--detach", &text(&dir), &shop.branch])?;
     }
     let j = agent::ask(shop, &Ask { job: "plan", prompt, schema, system: None, tools: READ, effort: "medium", stall_ms: 300_000, cwd: dir, resume: None }, &call.stop)?.value;
-    Ok(Some(json!({"payload": {"card": p["card"], "question": j["question"], "options": j["options"], "cards": j["cards"]}})))
+    Ok(Some(json!({"payload": {"card": p["card"], "question": j["question"], "options": j["options"], "cards": j["cards"], "suggestions": j["suggestions"]}})))
 }
 
 /// The card's folder, on a branch of its own. Work of an earlier try is moved aside, never deleted.
@@ -108,6 +110,7 @@ fn bench(shop: &Shop, call: Call) -> Res<Option<Value>> {
     task["repo"] = json!(shop.repo);
     task["branch"] = json!(branch);
     task["worktree"] = json!(dir);
+    task["base"] = json!(base);
     if let Some(l) = task["log"].as_array_mut() {
         l.push(json!(format!("This branch starts at {base}, so the change is `git diff {base}...HEAD`, not a diff with main.")));
     }

@@ -2,7 +2,7 @@
 
 | Step | What happens |
 |---|---|
-| **Plan** | Reads the project and makes at most eight small cards, each with its own checks. It may ask you a question first |
+| **Plan** | Reads the project and makes at most eight small cards, each with its own checks. It may ask you a question first, and suggest what to do later if you ask for that |
 | **Board** | Keeps the cards in a file, starts the most urgent one that you made ready, and decides every next step |
 | **Build** | A network inside this one. One agent writes the tests and they are locked, another writes the code, a third checks it |
 | **Review** | A network inside this one. Each risky part of the change gets a question of its own |
@@ -42,6 +42,6 @@ While a workshop is open, `open.json` in its folder holds the page's address, wi
 | Request | What it does |
 |---|---|
 | `GET /events` | The whole board as JSON, again after every change (server-sent events) |
-| `POST /do` | One action, as JSON: `idea`, `add`, `edit`, `ready`, `back`, `drop`, `redo`, `priority`, `choose`, `model`, `publish` or `latest` (each with the `commit` you were shown) or `close` |
+| `POST /do` | One action, as JSON: `idea`, `add`, `edit`, `ready`, `back`, `drop`, `redo`, `priority`, `choose`, `plan` (a card, as several), `suggestion` (`to`: `issue`, `card` or `drop`), `model`, `publish` or `latest` (each with the `commit` you were shown) or `close` |
 | `GET /publish`, `GET /latest` | On a project opened with `--github`: what publishing would push, and what is new on GitHub |
 | `GET /diff?id=c2` | What a card changes, as text |

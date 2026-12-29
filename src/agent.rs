@@ -20,7 +20,7 @@ const TRIES: usize = 2;
 const STOP_MS: u64 = 1500;
 const CONTINUE: &str = "An earlier try of this task was interrupted. This session holds what it did, so go on from there and do not redo finished work. The task again:\n\n";
 /// The agents may write files and not delete them, and Claude Code does not tell them.
-const RULE: &str = "You can create and change files here, but the permissions do not let you delete, move or rename one. So never make a temporary file in this project, not even to try something: any file that is left uncommitted makes your work unusable. If the task needs a file deleted, say so in your answer.";
+const RULE: &str = "You can create and change files here, but the permissions do not let you delete, move or rename one. So never make a temporary file in this project, not even to try something: any file that is left uncommitted makes your work unusable. If the task needs a file of the project deleted, list it in `delete` if your answer has that, and otherwise say so.";
 
 pub const READ: &[&str] = &["Read", "Grep", "Glob", "Bash(git log:*)", "Bash(git diff:*)", "Bash(git show:*)", "Bash(git status:*)", "Bash(ls:*)"];
 pub const CHECK: &[&str] = &["Read", "Grep", "Glob", "Bash(git diff:*)", "Bash(git status:*)", "Bash(npm test:*)", "Bash(npm run:*)", "Bash(node:*)", "Bash(ls:*)"];
@@ -37,6 +37,7 @@ pub const WRITE: &[&str] = &[
     "Bash(npm test:*)",
     "Bash(npm run:*)",
     "Bash(npm install:*)",
+    "Bash(npm uninstall:*)",
     "Bash(npm ci:*)",
     "Bash(node:*)",
     "Bash(ls:*)",

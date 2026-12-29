@@ -60,6 +60,10 @@ neuron-workshop open ~/code/my-project --limit 3 --github --page
 
 - **Issues come in as cards.** Put the label `workshop` on an open issue. It turns up in the backlog within a minute, and its
   task list becomes the card's checks. You start it, as any card.
+- **A big issue can be planned first.** Press "Plan it as several cards", and the planner splits it. The pull request closes the issue
+  once all of its cards are merged. If you drop one of them, close the issue yourself.
+- **New ideas can become issues.** Ask for them in the issue or the idea, and the planner lists them. You read each one, and then post it
+  as an issue, make it a card, or drop it. Nothing is posted by itself.
 - **Only your own label counts.** Anyone can write an issue on a public project, and agents act on its text. So a label that somebody
   else set is left out, and so is an issue that was edited after you labelled it. The page says so.
 - **You publish.** The button shows what would go out. Then it pushes the `workshop` branch and opens a pull request that closes the
@@ -71,7 +75,7 @@ It needs [`gh`](https://cli.github.com), signed in, and a remote `origin` on Git
 An issue comes in once: what is changed or commented there later does not reach the card.
 
 **Prefer the terminal?** `neuron-workshop watch ~/code/my-project` shows the same board there, with keys. Publishing and bringing in
-the latest have no keys yet: use `neuron-workshop publish` and `latest`.
+the latest have no keys yet: use `neuron-workshop publish` and `latest`. Planning a card and the suggestions are only on the page.
 
 ## Pick your own team
 
@@ -97,7 +101,8 @@ So work that is sent back, or runs out of money, has only been seen with scripts
 
 - **A limit can be passed by one reply.** Claude Code looks at its cap after each reply, so the last one can go over it. The
   costs are its own estimates, not your bill.
-- **Agents cannot delete a file.** The factory lets them write files, not remove them. One left a temporary file behind, and its
+- **Agents cannot delete a file themselves.** A builder lists what its change no longer needs, and the workshop deletes that and tells
+  you when you are asked to approve. Never a test or a locked file: those you delete yourself. One agent left a temporary file behind, and its
   tests could not be used. They are told now not to make one. If it happens again, the stuck card offers to keep its tests: the
   file is moved to `left/` in the workshop's folder, and the tests are checked again before they are locked.
 - **A build that runs out of money starts again from nothing.** What it did so far is kept on its branch, and not used.

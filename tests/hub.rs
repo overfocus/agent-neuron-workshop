@@ -151,6 +151,56 @@ fn an_issue_becomes_a_card_is_built_and_goes_out_as_a_pull_request_that_closes_i
     assert_eq!(t.hub.there("rev-parse workshop").unwrap(), other);
 }
 #[test]
+fn an_issue_that_was_split_is_closed_by_its_last_card_and_a_suggestion_is_posted_once_on_a_press() {
+    let mut t = Site::new(json!([issue(5, "Let friends split a bill", "Put new features in new issues.", "you", None)]));
+    let p = t.open(|a| (a.dollars, a.github) = (20.0, Some(true))).unwrap();
+    let (w, url) = (p.w.clone(), p.page.url.clone());
+    until(5000, || w.cards().first().cloned()).unwrap();
+    let act = |v: Value| ok(&url, "POST", "/do", Some(v));
+    assert_eq!(w.spent(None), 0.0); // not even planned by itself
+    act(json!({"do": "plan", "id": "c1"}));
+    gets(&w, "i2", "Asking");
+    until(5000, || w.choose("i2", "option0").ok()).unwrap();
+    gets(&w, "i2", "Planned");
+    assert_eq!(w.card("c1")["into"], json!(["c3", "c4", "c5"]));
+
+    // Nothing was posted yet. Two presses at once make one issue.
+    assert!(t.hub.asked("issue create").is_empty());
+    let press = || act(json!({"do": "suggestion", "id": "s6", "to": "issue"}));
+    let both = std::thread::scope(|x| [x.spawn(press), x.spawn(press)].map(|h| h.join().unwrap()["ok"].clone()));
+    assert_eq!(both.iter().filter(|ok| **ok == true).count(), 1);
+    assert_eq!(press()["ok"], false);
+    let made = t.hub.asked("issue create");
+    assert_eq!((made.len(), flag(&made[0], "-R"), flag(&made[0], "--title")), (1, "example/bill", "Remember who paid last"));
+    assert_eq!(flag(&made[0], "--body"), "So that friends can take turns. See #\u{200b}1, @\u{200b}someone.");
+    assert!(!made[0].contains(&"--label".into()));
+
+    let merge = |id: &str| {
+        w.go(id, "ready");
+        until(40_000, || ["Approve", "Stuck"].contains(&s(&w.card(id), "column")).then_some(())).unwrap();
+        if w.card(id)["column"] == "Stuck" {
+            until(5000, || w.choose(id, "again").ok()).unwrap(); // the script's first try at this one breaks a test
+            gets(&w, id, "Approve");
+        }
+        until(5000, || w.choose(id, "land").ok()).unwrap();
+        gets(&w, id, "Done");
+    };
+    let publish = || {
+        let p = ok(&url, "GET", "/publish", None);
+        assert_eq!(act(json!({"do": "publish", "commit": p["commit"]}))["ok"], true);
+        p["closes"].clone()
+    };
+    merge("c3");
+    assert_eq!(publish(), json!([]));
+    let body = flag(&t.hub.asked("pr create")[0], "--body").to_string();
+    has(&body, "(part of #5)");
+    assert!(!body.contains("closes"), "{body}");
+    merge("c4");
+    merge("c5");
+    assert_eq!(publish(), json!([5]));
+    has(flag(&t.hub.asked("pr edit")[0], "--body"), "closes #5");
+}
+#[test]
 fn github_is_remembered_forgotten_when_told_and_refused_where_it_cannot_be() {
     let mut t = Site::new(json!([]));
     for (github, on) in [(None, false), (Some(true), true), (None, true), (Some(false), false), (None, false)] {
