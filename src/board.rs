@@ -204,6 +204,9 @@ impl Board {
         let c = self.get(id);
         let task = &c["task"];
         let mut buttons = Vec::new();
+        if c["clash"] == true {
+            buttons.push(b("land", "Try the merge again"));
+        }
         if self.over(id) {
             buttons.push(b("more", &format!("Let it cost {} more", dollars(self.limit))));
         } else {
@@ -321,7 +324,11 @@ impl Board {
     }
     fn landed(&mut self, id: &str, p: &Value) -> Out {
         if is(&p["clash"]) {
-            return self.stuck(id, &text(&p["clash"]), vec![]);
+            // You said yes to this commit, so the merge may be tried again without paying for another review.
+            self.it(id)["clash"] = json!(true);
+            // Test programs draw lines, which say nothing here.
+            let why = text(&p["clash"]).replace('⎯', " ").split_whitespace().collect::<Vec<_>>().join(" ");
+            return self.stuck(id, &why, vec![]);
         }
         self.it(id)["commit"] = p["commit"].clone();
         // What a reviewer noted and nobody had to mend comes back as a card of its own.
@@ -443,6 +450,7 @@ impl Board {
             }
             return self.plan(id);
         }
+        self.forget(id, &["clash"]);
         if what == "land" {
             return self.land(id);
         }

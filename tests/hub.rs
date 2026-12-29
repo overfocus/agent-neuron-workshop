@@ -301,7 +301,7 @@ fn it_runs_by_itself_is_seen_and_closed_from_anywhere_and_publishes_only_with_ye
     for bad in [&["open", repo, "--limit", "-1"][..], &["open", repo, "--limt", "3"], &["dance", repo], &["open"], &["demo", "--with", "claude"]] {
         assert_eq!(run(bad).0, 2, "{bad:?}");
     }
-    let (code, text) = run(&["open", repo, "--limit", "2", "--github"]);
+    let (code, text) = run(&["open", repo, "--limit", "2", "--github", "--quiet"]);
     assert_eq!(code, 0, "{text}");
     has(&text, "may spend $2.00");
     has(&text, "runs by itself");

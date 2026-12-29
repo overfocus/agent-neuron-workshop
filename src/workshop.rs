@@ -94,6 +94,8 @@ pub struct Workshop {
     pub home: PathBuf,
     pub branch: String,
     pub total: Option<f64>,
+    /// What had been spent when it was opened: the limit is on what comes after.
+    pub before: f64,
     pub github: OnceLock<Arc<GitHub>>,
     agents: PathBuf,
     input: Mutex<ChildStdin>,
@@ -166,7 +168,8 @@ impl Workshop {
             .and_then(|(p, t)| Some((p.parse().ok()?, t.to_string())))
             .ok_or("the engine's desk is not where it should be")?;
 
-        let w = Arc::new(Workshop { repo, home, branch: o.branch, total: o.total, github: OnceLock::new(), agents: o.agents, input, desk, pid, over, log });
+        let before = purse::spent(&home, None);
+        let w = Arc::new(Workshop { before, repo, home, branch: o.branch, total: o.total, github: OnceLock::new(), agents: o.agents, input, desk, pid, over, log });
         // What was under way when the workshop was closed.
         for it in under_way(&w.state()) {
             w.send("watch", lost(&it, "closed", "workshop", None));

@@ -79,6 +79,15 @@ fn it_does_not_move_a_branch_that_is_checked_out_nor_merge_what_fails_with_the_r
     has(&o.why(&id), "tests fail on the merged code");
     assert_eq!(g(&o.repo, "rev-parse workshop"), tip);
     assert!(!o.home.join("work/merge").exists());
+    // Once that is mended, the same commit is merged on a press, and nobody is paid to look at it again.
+    assert_eq!(o.buttons(&id), ["land", "on", "again", "drop"]);
+    let spent = o.w.spent(None);
+    g(&o.repo, "switch -q workshop");
+    commit(&o.repo, &[("test/none.test.sh", "is 'one and one' 2 2\n")], "Mend it");
+    g(&o.repo, "switch -q main");
+    o.press(&id, "land");
+    o.gets(&id, "Done");
+    assert_eq!(o.w.spent(None), spent);
 }
 
 #[test]
@@ -150,13 +159,20 @@ fn the_page_answers_only_to_its_own_address_and_tells_what_changes() {
     assert_eq!(act(json!({"do": "dance"}))["why"], "no such move");
     // The events end when it is closed, and until then they say what is new.
     let query = query.to_string();
+    let query2 = query.clone();
     let told = std::thread::spawn(move || http::call("GET", port, &format!("/events?{query}"), &[], None, None).unwrap().1);
     until(5000, || (o.w.cards().len() == 1).then_some(())).unwrap();
     o.w.go("c1", "drop");
     until(5000, || (o.w.card("c1")["column"] == "Dropped").then_some(())).unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(400));
+    // A page can ask how it is now, too.
+    let asked = http::call("GET", port, &format!("/view?{query2}"), &[], None, None).unwrap().1;
+    assert_eq!(serde_json::from_str::<Value>(&asked).unwrap()["cards"][0]["column"], "Dropped");
+    // The last thing is said again, for a page that missed it.
+    std::thread::sleep(std::time::Duration::from_millis(3600));
     page.close();
     let told = told.join().unwrap();
+    let all: Vec<&str> = told.trim().split("data: ").collect();
+    assert!((1..all.len()).any(|n| all[n].contains("Dropped") && all[n].trim() == all[n - 1].trim()), "nothing was said twice");
     let last: Value = serde_json::from_str(told.trim().rsplit("data: ").next().unwrap()).unwrap();
     let c = &last["cards"][0];
     assert_eq!((&c["title"], &c["checks"], &c["column"], &last["note"]), (&json!("From the page"), &json!(["one", "two"]), &json!("Dropped"), &json!("a note")));

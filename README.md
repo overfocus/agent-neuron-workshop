@@ -63,6 +63,7 @@ neuron-workshop open ~/code/my-project --limit 3 --github --page
 - **You see what is being done.** The page shows the step, how long it takes and what the agent does at the moment. "Details" on a card
   has all it did before. What was spent and what is only set aside for a running call are told apart.
 - **It tells you when it needs you.** On a Mac a notification says so, also when the page is not in sight. `--quiet` turns that off.
+- **A merge that failed can be tried again** with one press, without another review: a slow computer can fail a test that is fine.
 - **The cards of one plan wait for each other**, so none is built without what it needs. "Start it anyway" lets one go first. An agent's
   suggestion waits until you say how to tell that it is done.
 - **A big issue can be planned first.** Press "Plan it as several cards", and the planner splits it. The pull request closes the issue
