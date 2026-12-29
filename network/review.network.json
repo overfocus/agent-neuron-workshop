@@ -1,0 +1,45 @@
+{
+  "version": 0,
+  "name": "review",
+  "description": "A review of one card by its one-way doors. Each reviewer has one question and sees only its own lines. At most seven are asked.",
+  "budget": {
+    "reviews": 7
+  },
+  "entry": "pr",
+  "exit": "report",
+  "neurons": [
+    {"id": "pr", "description": "The commit to review.", "cost": {"reviews": 0}, "serve": ["WORKSHOP_EXE", "neuron", "pr"], "env": ["WORKSHOP", "HOME", "TMPDIR"]},
+    {"id": "sort", "description": "Gives each door its own changed lines, and notes what no door claimed. A plain program, no model.", "serve": ["WORKSHOP_EXE", "neuron", "sort"], "maxHops": 20, "cost": {"reviews": 0}, "env": ["WORKSHOP", "HOME", "TMPDIR"]},
+    {"id": "lead", "description": "Asks the one-way doors first. If one is wrong it stops there; if not, it asks the rest.", "serve": ["WORKSHOP_EXE", "neuron", "lead"], "gather": true, "within": 1200000, "maxHops": 20, "cost": {"reviews": 0}, "env": ["WORKSHOP", "HOME", "TMPDIR"]},
+    {"id": "schema", "description": "One-way door. Is the change to the stored data safe?", "serve": ["WORKSHOP_EXE", "neuron", "door", "schema"], "env": ["WORKSHOP", "HOME", "USER", "TMPDIR", "CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY"], "timeout": 600000, "maxHops": 20, "cost": {"reviews": 1}},
+    {"id": "contracts", "description": "One-way door. Does it break an API, a webhook or an event somebody relies on?", "serve": ["WORKSHOP_EXE", "neuron", "door", "contracts"], "env": ["WORKSHOP", "HOME", "USER", "TMPDIR", "CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY"], "timeout": 600000, "maxHops": 20, "cost": {"reviews": 1}},
+    {"id": "doubt", "description": "A second reviewer, who tries to knock down what would stop the review.", "serve": ["WORKSHOP_EXE", "neuron", "doubt"], "env": ["WORKSHOP", "HOME", "USER", "TMPDIR", "CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY"], "timeout": 600000, "maxHops": 20, "cost": {"reviews": 1}},
+    {"id": "guards", "description": "Did a permission or state check move or disappear?", "serve": ["WORKSHOP_EXE", "neuron", "door", "guards"], "env": ["WORKSHOP", "HOME", "USER", "TMPDIR", "CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY"], "timeout": 600000, "maxHops": 20, "cost": {"reviews": 1}},
+    {"id": "tests", "description": "Older tests that changed: was the bug fixed, or the assertion loosened?", "serve": ["WORKSHOP_EXE", "neuron", "door", "tests"], "env": ["WORKSHOP", "HOME", "USER", "TMPDIR", "CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY"], "timeout": 600000, "maxHops": 20, "cost": {"reviews": 1}},
+    {"id": "errors", "description": "Does a catch or a fallback hide broken state?", "serve": ["WORKSHOP_EXE", "neuron", "door", "errors"], "env": ["WORKSHOP", "HOME", "USER", "TMPDIR", "CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY"], "timeout": 600000, "maxHops": 20, "cost": {"reviews": 1}},
+    {"id": "others", "description": "Code that no door claimed: is there a plain mistake in it?", "serve": ["WORKSHOP_EXE", "neuron", "door", "others"], "env": ["WORKSHOP", "HOME", "USER", "TMPDIR", "CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY"], "timeout": 600000, "maxHops": 20, "cost": {"reviews": 1}},
+    {"id": "echo", "description": "Sends back what the lead said, so the lead hears of a round in which every reviewer failed.", "run": ["cat"], "maxHops": 20, "cost": {"reviews": 0}},
+    {"id": "report", "description": "What was found, for the board.", "serve": ["WORKSHOP_EXE", "neuron", "report"], "maxHops": 20, "cost": {"reviews": 0}, "env": ["WORKSHOP", "HOME", "TMPDIR"]}
+  ],
+  "links": [
+    {"from": "pr", "to": "sort"},
+    {"from": "sort", "to": "lead"},
+    {"from": "lead", "to": "schema"},
+    {"from": "lead", "to": "contracts"},
+    {"from": "lead", "to": "doubt"},
+    {"from": "lead", "to": "guards"},
+    {"from": "lead", "to": "tests"},
+    {"from": "lead", "to": "errors"},
+    {"from": "lead", "to": "others"},
+    {"from": "lead", "to": "echo"},
+    {"from": "schema", "to": "lead"},
+    {"from": "contracts", "to": "lead"},
+    {"from": "doubt", "to": "lead"},
+    {"from": "guards", "to": "lead"},
+    {"from": "tests", "to": "lead"},
+    {"from": "errors", "to": "lead"},
+    {"from": "others", "to": "lead"},
+    {"from": "echo", "to": "lead"},
+    {"from": "lead", "to": "report"}
+  ]
+}

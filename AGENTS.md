@@ -2,11 +2,13 @@
 
 From an idea to merged code, as one agent-neuron network. Read [README.md](README.md) first.
 
-- Run `npm run check` before you finish. It needs `neuron-engine`, git, and `npm install`, which fetches the factory and the reviewer at the commits in `package.json`. No model, no money.
-- The rules are in `src/board.mjs`, and `test/board.test.mjs` pins them. A new route changes the network file, the board and its test together.
-- **Nothing merges without a person's yes at the desk, nothing merges into `main`, and nothing is pushed.** Keep it so.
-- **The build and the review are other repos' networks.** Use them as they are; a change to them goes to their repo first, and then the commit in `package.json` moves. `src/workshop.mjs` swaps only the review's two ends.
+- Before you finish: `cargo fmt`, `cargo clippy --release --all-targets` and `cargo test --release`. They need git, and the C++ test needs `c++` and `make`. No model, no money.
+- It is one program and needs no Node: the engine and the terminal board are crates, at the commits in `Cargo.toml`. When the engine moves, move `ENGINE` with it.
+- The rules are in `src/board.rs`, and `tests/board.rs` pins them. A new route changes the network file, the board and its test together.
+- **Nothing merges without a person's yes at the desk, nothing merges into `main`, and nothing is pushed but by `publish`:** a person's press, on a project opened with `--github`, for the commit they were shown. Only the project branch, never `main`, never by force. The one other push is `start`'s first upload of a new project, after a yes that names it. Keep it so.
+- The project branch moves only through `src/merge.rs`, which tests what came out of the merge first.
+- **The build and the review are ports** of agent-neuron-factory (`src/build.rs`, `src/lock.rs`, `prompts/`) and agent-neuron-pr (`src/review.rs`), which are still Node programs of their own. A fix here may be needed there too, and the other way round: say so.
 - Work of a failed try is moved aside (`-try1`), never deleted.
-- **Every call of an agent goes through `agents/capped.mjs`,** which keeps to the caps and writes down the cost. A new job needs a cap in `agents/caps.json`. Which model has a job is decided in `src/models.mjs`.
-- Never run `--with claude`, or `open` with `--limit`, without a person's yes: it costs money. The tests and the plain demo never do.
+- **Every call of an agent goes through `ask` in `src/agent.rs`,** which keeps to the caps and writes down the cost. A new job needs a cap in `src/caps.json`. Which model has a job is decided in `src/models.rs`.
+- Never run `demo --with claude`, or `open` or `start` with a limit, without a person's yes: it costs money. The tests and the demo never do.
 - Use made-up data in tests and examples.

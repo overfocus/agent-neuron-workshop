@@ -45,8 +45,9 @@
 <header>
   <h1>The workshop</h1>
   <p class="soft" id="where"></p>
-  <form id="idea"><input name="text" aria-label="Your idea" placeholder="What do you want? For example: let friends split a bill" maxlength="4000"><button class="go">Plan it</button><button type="button" id="add">Write a card yourself</button></form>
+  <form id="idea"><input name="text" aria-label="Your idea" placeholder="What do you want? For example: let friends split a bill" maxlength="4000"><button class="go">Plan it</button><button type="button" id="add">Write a card yourself</button><button type="button" id="publish" hidden>Publish…</button><button type="button" id="latest" hidden>Bring in the latest…</button></form>
   <details id="who" hidden><summary>Who does what</summary><p class="soft">A model of Claude Code, such as opus, sonnet or haiku, or agent:model, such as ollama:qwen3-coder. It counts from the next call on.</p><div class="row"></div><datalist id="offers"></datalist></details>
+  <div id="github"></div>
   <div id="said" role="status"></div>
 </header>
 <section id="you" aria-label="Waiting for you"></section>
@@ -59,6 +60,10 @@
   <div class="row"><button class="go" value="save">Save</button><button value="no" formnovalidate>Close</button></div>
 </form></dialog>
 <dialog id="diff"><h2 id="dtitle"></h2><pre id="dtext" tabindex="0"></pre><form method="dialog"><button>Close</button></form></dialog>
+<dialog id="out"><form method="dialog">
+  <h2 id="otitle"></h2><p id="owhat"></p><pre id="olist" tabindex="0"></pre>
+  <div class="row"><button class="go" value="go" id="ogo">Publish it</button><button value="no">Close</button></div>
+</form></dialog>
 <dialog id="back"><form method="dialog">
   <h2>Send it back</h2>
   <label>What should be different? <textarea name="note" rows="4" required></textarea></label>
@@ -73,11 +78,11 @@ let view = { cards: [], ideas: [] };
 
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(Boolean)); return e; };
 const say = (t) => { $('said').textContent = t; };
-async function act(body) {
-  say('');
+async function act(body, meanwhile = '') {
+  say(meanwhile);
   try {
     const r = await (await fetch(`do?t=${T}`, { method: 'POST', body: JSON.stringify(body) })).json();
-    if (!r.ok) say(r.why);
+    say(r.ok ? '' : r.why);
     return r.ok;
   } catch { say('The workshop is closed.'); return false; }
 }
@@ -89,6 +94,27 @@ async function showDiff(c) {
   $('dtitle').textContent = `What ${c.id} changes`;
   $('dtext').replaceChildren(...text.split('\n').map((l) => el('span', { textContent: `${l}\n`, className: /^(\+\+\+|---|diff|index|@@)/.test(l) ? 'at' : l[0] === '+' ? 'plus' : l[0] === '-' ? 'minus' : '' })));
   $('diff').showModal();
+}
+/** Shows what would go to GitHub, or come from there, and then does that with that commit and no other. */
+async function trade(what) {
+  const out = what === 'publish';
+  say(out ? 'Looking at what would go out…' : 'Looking at what is new…');
+  let p;
+  try { p = await (await fetch(`${what}?t=${T}`)).json(); } catch { return say('The workshop is closed.'); }
+  if (p.why) return say(p.why);
+  say('');
+  const none = !p.commits.length && !p.merges;
+  const size = p.size ? ` ${p.size.trim()}.` : '';
+  $('otitle').textContent = none ? (out ? `${p.slug} has all of it already` : `"${p.branch}" has all of it already`) : out ? `Publish to ${p.slug}, which is ${p.visibility}` : `Bring in the latest from ${p.slug}`;
+  $('owhat').textContent = none ? '' : out
+    ? `This pushes the branch "${p.branch}" and ${p.pr ? 'brings its pull request up to date' : `opens a pull request into "${p.base}"`}. It is merged on GitHub, by you.${size}`
+    : `This merges "${p.base}" from GitHub into "${p.branch}", so that new cards start from it. The tests run first, and if they fail nothing changes. Your own files are left alone.${size}${p.rules ? ' It changes factory.json, which says what agents may run on this computer: read that first.' : ''}`;
+  $('olist').textContent = p.commits.join('\n') || 'Only merges of what you have.';
+  $('olist').hidden = $('ogo').hidden = none;
+  $('ogo').textContent = out ? 'Publish it' : 'Bring it in';
+  $('out').returnValue = '';
+  $('out').onclose = async () => { if ($('out').returnValue === 'go') await act({ do: what, commit: p.commit }, out ? 'Publishing…' : 'Testing it together with your cards…'); };
+  $('out').showModal();
 }
 function sendBack(c) {
   const f = $('back').querySelector('form');
@@ -147,9 +173,17 @@ function drawWho() {
 }
 function draw() {
   drawWho();
+  const g = view.github;
+  $('publish').hidden = $('latest').hidden = !g;
+  $('latest').disabled = Boolean(g?.busy);
+  $('github').replaceChildren(...(!g && view.project ? [el('p', { className: 'soft', textContent: 'To take in GitHub issues and publish, close it and run: neuron-workshop start <project folder>' })] : g ? [
+    el('p', { className: 'soft' }, `Issues of ${g.slug} with your label "${g.label}" come in as cards. `, g.pr ? el('a', { href: g.pr, target: '_blank', rel: 'noreferrer', textContent: 'The pull request' }) : null),
+    g.behind ? el('p', { textContent: `GitHub's "${g.base}" has ${g.behind} commit${g.behind === 1 ? '' : 's'} that new cards would not start from. Bring in the latest first.` }) : null,
+    ...g.notes.map((n) => el('p', { className: 'soft', textContent: n })),
+  ].filter(Boolean) : []));
   // Drawing again must not take the keyboard away from the button it is on.
   const spot = document.activeElement?.dataset?.spot, left = $('cols').scrollLeft;
-  $('where').textContent = view.project ? `${view.note ? `${view.note} ` : ''}Finished cards go into the branch "${view.branch}" of ${view.project}. It never touches main, and never pushes. Spent so far, planning included: $${view.usd.toFixed(2)}${view.total !== undefined ? ` of $${view.total.toFixed(2)}` : ''}.` : '';
+  $('where').textContent = view.project ? `${view.note ? `${view.note} ` : ''}Finished cards go into the branch "${view.branch}" of ${view.project}. It never touches main, and ${view.github ? 'pushes only when you publish' : 'never pushes'}. Spent so far, planning included: $${view.usd.toFixed(2)}${view.total !== undefined ? ` of $${view.total.toFixed(2)}` : ''}.` : '';
   const planning = view.ideas.filter((i) => i.column === 'Planning');
   $('you').replaceChildren(...[...view.ideas, ...view.cards].filter((x) => x.ask).map(drawAsk), ...planning.map((i) => el('p', { className: 'soft', textContent: `Being planned: ${i.title}` })));
   $('cols').replaceChildren(...COLUMNS.map(([name, rule]) => {
@@ -160,6 +194,8 @@ function draw() {
   if (spot) [...document.querySelectorAll('[data-spot]')].find((b) => b.dataset.spot === spot)?.focus({ preventScroll: true });
 }
 $('add').onclick = () => form(null);
+$('publish').onclick = () => trade('publish');
+$('latest').onclick = () => trade('latest');
 $('idea').onsubmit = async (e) => { e.preventDefault(); const box = e.target.elements.text; if (await act({ do: 'idea', text: box.value })) box.value = ''; };
 const events = new EventSource(`events?t=${T}`);
 events.onmessage = (e) => { view = JSON.parse(e.data); if (view.over) say('The workshop is closed.'); draw(); };

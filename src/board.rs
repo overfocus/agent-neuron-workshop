@@ -1,0 +1,494 @@
+//! The rules of the workshop: what the board does with each signal. It answers with the next thing to ask, or with nothing.
+//!
+//!   - Every question about a card goes out under the card's id as its key, so a newer one ends a review or a question that
+//!     is still open. A build and a merge are effects: they are never cut, so a wish to stop one waits until it is over.
+//!   - A card has a `turn`, one more each time it is sent anywhere. An answer about an older turn is late, and is dropped.
+//!   - One card at a time, from its build until it is merged or stuck. So each card starts from what the last one left.
+use crate::purse::LEAST;
+use crate::util::{array, dollars, head, s};
+use regex::Regex;
+use serde_json::{Value, json};
+use std::sync::LazyLock;
+
+const BUSY: [&str; 4] = ["Building", "Review", "Approve", "Landing"];
+const MAX_CARDS: usize = 8;
+const MAX_QUESTIONS: usize = 3;
+static BUTTON: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\w+) \(([ci]\d+)#(\d+)\)$").unwrap());
+
+type Out = Option<Value>;
+type Buttons = Vec<(String, String)>;
+
+fn text(v: &Value) -> String {
+    match v {
+        Value::Null => String::new(),
+        Value::String(s) => s.clone(),
+        v => v.to_string(),
+    }
+}
+fn line(v: &str, n: usize) -> String {
+    head(v.trim(), n)
+}
+fn lines(v: &Value, n: usize) -> Vec<String> {
+    v.as_array().into_iter().flatten().map(|x| line(&text(x), 400)).filter(|x| !x.is_empty()).take(n).collect()
+}
+fn number(v: &Value) -> i64 {
+    v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)).or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())).unwrap_or(0)
+}
+fn is(v: &Value) -> bool {
+    !matches!(v, Value::Null | Value::Bool(false)) && v != "" && v != 0
+}
+fn all<'a>(state: &'a Value, what: &str) -> impl Iterator<Item = &'a Value> {
+    state[what].as_object().into_iter().flat_map(|m| m.values())
+}
+fn b(id: &str, label: &str) -> (String, String) {
+    (id.into(), label.into())
+}
+fn says(f: &Value) -> String {
+    format!("{}:{} {} [{}]", s(f, "path"), f["at"], s(f, "problem"), s(f, "door"))
+}
+
+pub fn fresh_state() -> Value {
+    json!({"next": 1, "cards": {}, "ideas": {}})
+}
+/// The next card to start, or none: none is ready, or one is still being worked on.
+pub fn due(state: &Value) -> Option<&Value> {
+    if all(state, "cards").any(|c| BUSY.contains(&s(c, "column"))) {
+        return None;
+    }
+    let mut ready: Vec<&Value> = all(state, "cards").filter(|c| c["column"] == "Ready").collect();
+    ready.sort_by_key(|c| (-number(&c["priority"]), number(&c["since"])));
+    ready.first().copied()
+}
+/// What was being done, or waits for an answer.
+pub fn under_way(state: &Value) -> Vec<Value> {
+    let cards = all(state, "cards").filter(|c| BUSY.contains(&s(c, "column")) || c["column"] == "Stuck");
+    cards.chain(all(state, "ideas").filter(|i| ["Planning", "Asking"].contains(&s(i, "column")))).map(|c| json!({"id": c["id"], "turn": c["turn"]})).collect()
+}
+
+pub struct Board {
+    pub state: Value,
+    /// Builds a card may have before it asks you.
+    pub tries: i64,
+    /// Dollars a card may cost before it asks you.
+    pub limit: f64,
+    /// Dollars a card has cost so far.
+    pub spent: Box<dyn Fn(&str) -> f64 + Send>,
+    pub now: Box<dyn Fn() -> u64 + Send>,
+}
+
+impl Board {
+    fn get(&self, id: &str) -> &Value {
+        self.state["cards"].get(id).unwrap_or(&self.state["ideas"][id])
+    }
+    fn it(&mut self, id: &str) -> &mut Value {
+        let what = if self.state["cards"].get(id).is_some() { "cards" } else { "ideas" };
+        &mut self.state[what][id]
+    }
+    fn is_idea(&self, id: &str) -> bool {
+        self.state["ideas"].get(id).is_some()
+    }
+    fn forget(&mut self, id: &str, keys: &[&str]) {
+        if let Some(m) = self.it(id).as_object_mut() {
+            for k in keys {
+                m.shift_remove(*k);
+            }
+        }
+    }
+    fn next_id(&mut self, letter: char) -> String {
+        let n = number(&self.state["next"]);
+        self.state["next"] = json!(n + 1);
+        format!("{letter}{n}")
+    }
+    fn over(&self, id: &str) -> bool {
+        self.get(id)["limit"].as_f64().unwrap_or(self.limit) - (self.spent)(id) < LEAST
+    }
+    fn at_limit(&self, id: &str) -> String {
+        format!("It has cost {}, and its limit is {}.", dollars((self.spent)(id)), dollars(self.get(id)["limit"].as_f64().unwrap_or(0.0)))
+    }
+
+    fn add(&mut self, c: &Value, from: &str) {
+        let issue = c["issue"].as_i64().filter(|n| *n > 0);
+        // An issue is one card for good, also when that was dropped.
+        if issue.is_some() && all(&self.state, "cards").any(|c| c["issue"].as_i64() == issue) {
+            return;
+        }
+        let id = self.next_id('c');
+        let title = line(&text(&c["title"]), 120);
+        let mut card = json!({
+            "id": id, "title": if title.is_empty() { "Untitled" } else { &title }, "text": line(&text(&c["text"]), 4000), "checks": lines(&c["checks"], 12),
+            "priority": number(&c["priority"]), "from": from, "column": "Backlog", "turn": 0, "tries": 0, "limit": self.limit, "since": (self.now)(), "why": "",
+        });
+        if let Some(n) = issue {
+            card["issue"] = json!(n);
+        }
+        self.state["cards"][&id] = card;
+    }
+
+    fn set(&mut self, id: &str, column: &str, why: &str) -> i64 {
+        let now = (self.now)();
+        let it = self.it(id);
+        let turn = number(&it["turn"]) + 1;
+        it["column"] = json!(column);
+        it["why"] = json!(why);
+        it["turn"] = json!(turn);
+        it["since"] = json!(now);
+        turn
+    }
+    fn send(&mut self, id: &str, column: &str, to: &str, mut payload: Value, why: &str) -> Out {
+        let turn = self.set(id, column, why);
+        payload["card"] = json!({"id": id, "turn": turn});
+        Some(json!({"payload": payload, "to": [to], "replaces": id}))
+    }
+    fn ask(&mut self, id: &str, column: &str, who: &str, why: &str, notes: Vec<String>, buttons: Buttons) -> Out {
+        let next = number(&self.get(id)["turn"]) + 1;
+        let pairs: Vec<Value> = buttons.iter().map(|(b, l)| json!([b, l])).collect();
+        self.it(id)["asking"] = json!({"column": column, "who": who, "why": why, "notes": notes, "buttons": pairs});
+        let shown: Vec<&str> = std::iter::once(why).chain(notes.iter().map(String::as_str)).filter(|n| !n.is_empty()).collect();
+        let options: Vec<Value> = buttons.iter().map(|(b, l)| json!({"id": b, "label": l, "text": format!("{b} ({id}#{next})")})).collect();
+        let payload = json!({"title": format!("{} ({id})", s(self.get(id), "title")), "notes": shown, "options": options});
+        self.send(id, column, who, payload, why)
+    }
+    fn asked(&self, id: &str) -> (Value, Vec<String>, Buttons) {
+        let a = self.get(id)["asking"].clone();
+        let notes = array(&a, "notes").iter().map(text).collect();
+        let buttons = array(&a, "buttons").iter().map(|p| (text(&p[0]), text(&p[1]))).collect();
+        (a, notes, buttons)
+    }
+    fn ask_again(&mut self, id: &str) -> Out {
+        let (a, notes, buttons) = self.asked(id);
+        self.ask(id, s(&a, "column"), s(&a, "who"), s(&a, "why"), notes, buttons)
+    }
+    fn rest(&mut self, id: &str, column: &str, why: &str) -> Out {
+        self.set(id, column, why);
+        self.forget(id, &["wish"]);
+        None
+    }
+    fn wish(&self, id: &str) -> Option<String> {
+        self.get(id)["wish"].as_str().map(String::from)
+    }
+
+    /// The build stopped at the tests because it could not lock them. They may be there all the same.
+    fn unlocked(task: &Value) -> bool {
+        is(&task["stopped"]) && is(&task["worktree"]) && !is(&task["tests"]) && s(task, "why").starts_with("the tests could not be locked")
+    }
+    fn stuck(&mut self, id: &str, why: &str, notes: Vec<String>) -> Out {
+        let c = self.get(id);
+        let task = &c["task"];
+        let mut buttons = Vec::new();
+        if self.over(id) {
+            buttons.push(b("more", &format!("Let it cost {} more", dollars(self.limit))));
+        } else {
+            if is(task) && !is(&task["stopped"]) {
+                buttons.push(b("on", if c["at"] == "review" { "Review it again" } else { "Go on with it" }));
+            }
+            if Self::unlocked(task) {
+                buttons.push(b("keep", "Keep its tests and write the code"));
+            }
+            buttons.push(b("again", "Start it again from nothing"));
+        }
+        buttons.push(b("drop", "Drop the card"));
+        self.ask(id, "Stuck", "help", why, notes, buttons)
+    }
+
+    fn build(&mut self, id: &str) -> Out {
+        self.it(id)["at"] = json!("build");
+        if self.over(id) {
+            return self.stuck(id, &self.at_limit(id), vec![]);
+        }
+        let c = self.get(id).clone();
+        let tries = number(&c["tries"]);
+        if tries >= self.tries {
+            return self.stuck(id, &format!("It was built {tries} times and is still not right."), array(&c["task"], "findings").iter().map(text).collect());
+        }
+        self.it(id)["tries"] = json!(tries + 1);
+        let (title, body) = (s(&c, "title"), s(&c, "text"));
+        let task = if is(&c["task"]) {
+            c["task"].clone()
+        } else {
+            json!({"id": id, "risk": "normal", "route": [], "log": [], "sessions": {}, "totals": {}, "ask": format!("{title}\n\n{body}"), "spec": {"text": if body.is_empty() { title } else { body }, "checks": c["checks"]}})
+        };
+        self.send(id, "Building", "bench", task, s(&c, "why"))
+    }
+    fn fresh(&mut self, id: &str) -> Out {
+        let why = if is(&self.get(id)["task"]) { "Started again from nothing." } else { "" };
+        self.forget(id, &["task", "review"]);
+        let c = self.it(id);
+        c["why"] = json!(why);
+        c["tries"] = json!(0);
+        self.build(id)
+    }
+    fn review(&mut self, id: &str) -> Out {
+        self.it(id)["at"] = json!("review");
+        if self.over(id) {
+            return self.stuck(id, &self.at_limit(id), vec![]);
+        }
+        let t = &self.get(id)["task"];
+        let payload = json!({"branch": t["branch"], "commit": t["commit"]});
+        self.send(id, "Review", "review", payload, "")
+    }
+    fn redo(&mut self, id: &str, findings: Vec<String>, why: &str) -> Out {
+        let c = self.it(id);
+        c["task"]["findings"] = json!(findings);
+        c["why"] = json!(why);
+        self.build(id)
+    }
+
+    fn built(&mut self, id: &str, p: &Value) -> Out {
+        let mut task = p.clone();
+        if let Some(m) = task.as_object_mut() {
+            m.shift_remove("card");
+        }
+        self.it(id)["task"] = task.clone();
+        if let Some(to) = self.wish(id) {
+            return self.rest(id, &to, "");
+        }
+        if is(&task["stopped"]) {
+            let why = if task["why"].is_null() { "The build stopped.".into() } else { line(&text(&task["why"]), 600) };
+            return self.stuck(id, &why, vec![]);
+        }
+        if task["verified"]["passed"] != true {
+            let mut why = lines(&task["verified"]["checks"], 12);
+            if why.is_empty() {
+                why.push("The check did not pass.".into());
+            }
+            return self.redo(id, why, "The check did not pass, so it was sent back.");
+        }
+        self.review(id)
+    }
+    fn reviewed(&mut self, id: &str, r: &Value) -> Out {
+        self.it(id)["review"] = r.clone();
+        let (touched, unchecked, skipped) = (array(r, "touched"), array(r, "unchecked"), array(r, "skipped"));
+        if !touched.is_empty() && !unchecked.is_empty() && touched.iter().all(|d| unchecked.contains(d) || skipped.contains(d)) {
+            return self.stuck(id, "No reviewer gave an answer, so it was not reviewed.", vec![]);
+        }
+        let open: Vec<&Value> = array(r, "findings").iter().filter(|f| f["stands"] != false).collect();
+        let serious: Vec<String> = open.iter().filter(|f| is(&f["serious"])).map(|f| says(f)).collect();
+        if !serious.is_empty() {
+            let why = format!("The reviewer sent it back: {}", serious[0]);
+            return self.redo(id, serious, &why);
+        }
+        let mut notes: Vec<String> = array(&self.get(id)["task"]["verified"], "checks").iter().map(|x| format!("Checked: {}", text(x))).collect();
+        notes.extend(open.iter().map(|f| format!("Noted by a reviewer: {}", says(f))));
+        if !unchecked.is_empty() {
+            notes.push(format!("NOT CHECKED, the reviewer failed: {}", unchecked.iter().map(text).collect::<Vec<_>>().join(", ")));
+        }
+        if !array(r, "rest").is_empty() {
+            notes.push(format!("No reviewer looked at: {}", array(r, "rest").iter().map(|x| s(x, "path")).collect::<Vec<_>>().join(", ")));
+        }
+        notes.push(format!("It cost {}.", dollars((self.spent)(id))));
+        self.ask(id, "Approve", "approve", "May this be merged into the project branch?", notes, vec![b("land", "Merge it"), b("drop", "Drop the card")])
+    }
+    fn landed(&mut self, id: &str, p: &Value) -> Out {
+        if is(&p["clash"]) {
+            return self.stuck(id, &text(&p["clash"]), vec![]);
+        }
+        self.it(id)["commit"] = p["commit"].clone();
+        // What a reviewer noted and nobody had to mend comes back as a card of its own.
+        for f in array(&self.get(id)["review"].clone(), "findings").iter().filter(|f| f["stands"] != false && !is(&f["serious"])) {
+            let card = json!({"title": format!("Look at {}: {}", s(f, "path"), line(s(f, "problem"), 80)), "text": format!("{}\n\nThe line: {}", says(f), s(f, "text"))});
+            self.add(&card, id);
+        }
+        self.rest(id, "Done", "")
+    }
+
+    fn plan(&mut self, id: &str) -> Out {
+        let i = self.get(id);
+        let payload = json!({"idea": i["title"], "answers": i["answers"]});
+        self.send(id, "Planning", "plan", payload, "")
+    }
+    fn planned(&mut self, id: &str, p: &Value) -> Out {
+        let drop = b("drop", "Drop the idea");
+        if is(&p["question"]) && array(self.get(id), "answers").len() < MAX_QUESTIONS {
+            let question = line(&text(&p["question"]), 400);
+            let options = lines(&p["options"], 4);
+            let i = self.it(id);
+            i["question"] = json!(question);
+            i["options"] = json!(options);
+            let buttons = options.iter().enumerate().map(|(n, o)| (format!("option{n}"), o.clone())).chain([drop]).collect();
+            return self.ask(id, "Asking", "help", &question, vec![], buttons);
+        }
+        let made: Vec<Value> = array(p, "cards").iter().take(MAX_CARDS).cloned().collect();
+        if made.is_empty() {
+            return self.ask(id, "Asking", "help", "The planner made no cards.", vec![], vec![b("again", "Ask it again"), drop]);
+        }
+        for (n, c) in made.iter().enumerate() {
+            let mut c = c.clone();
+            c["priority"] = json!(made.len() - n);
+            self.add(&c, id);
+        }
+        self.rest(id, "Planned", &format!("{} card{}", made.len(), if made.len() == 1 { "" } else { "s" }))
+    }
+
+    fn land(&mut self, id: &str) -> Out {
+        let c = self.get(id);
+        let payload = json!({"task": c["task"], "title": c["title"]});
+        self.send(id, "Landing", "land", payload, "")
+    }
+    /// One of your buttons.
+    fn said(&mut self, id: &str, what: &str) -> Out {
+        if what == "drop" {
+            return self.rest(id, "Dropped", "");
+        }
+        if self.is_idea(id) {
+            let i = self.it(id);
+            if let Some(answer) = what.strip_prefix("option").and_then(|n| n.parse::<usize>().ok()).and_then(|n| i["options"].get(n).cloned()) {
+                let said = json!({"question": i["question"], "answer": answer});
+                if let Some(a) = i["answers"].as_array_mut() {
+                    a.push(said)
+                }
+            }
+            return self.plan(id);
+        }
+        if what == "land" {
+            return self.land(id);
+        }
+        let more = self.limit;
+        let c = self.it(id);
+        if what == "more" {
+            c["limit"] = json!(c["limit"].as_f64().unwrap_or(0.0) + more);
+        }
+        c["tries"] = json!(0);
+        if what == "again" {
+            return self.fresh(id);
+        }
+        if what == "keep" && Self::unlocked(&self.get(id)["task"]) {
+            let c = self.it(id);
+            if let Some(t) = c["task"].as_object_mut() {
+                t.shift_remove("stopped");
+                t.shift_remove("why");
+                t.insert("keep".into(), json!(true));
+            }
+            c["why"] = json!("");
+            return self.build(id);
+        }
+        if self.get(id)["at"] == "review" {
+            return self.review(id);
+        }
+        if is(&self.get(id)["task"]["stopped"]) { self.fresh(id) } else { self.build(id) }
+    }
+
+    fn lost(&mut self, id: &str, p: &Value) -> Out {
+        let code = s(p, "code");
+        let message = line(&text(&p["message"]), 400);
+        let why = if code == "closed" {
+            "The workshop was closed while this was under way.".to_string()
+        } else {
+            format!("The step \"{}\" did not finish: {}", s(p, "neuron"), if message.is_empty() { code } else { &message })
+        };
+        let column = s(self.get(id), "column").to_string();
+        let idea = self.is_idea(id);
+        let unanswered = "You closed the question without an answer.";
+        if ["Approve", "Stuck", "Asking"].contains(&column.as_str()) {
+            if code != "quiet" {
+                if column != "Stuck" {
+                    return self.ask_again(id);
+                }
+                let (a, notes, _) = self.asked(id);
+                return self.stuck(id, s(&a, "why"), notes);
+            }
+            return if column == "Approve" { self.stuck(id, unanswered, vec![]) } else { self.rest(id, if idea { "Dropped" } else { "Backlog" }, unanswered) };
+        }
+        if idea {
+            return self.ask(id, "Asking", "help", &why, vec![], vec![b("again", "Ask the planner again"), b("drop", "Drop the idea")]);
+        }
+        if let Some(to) = self.wish(id) {
+            return self.rest(id, &to, "");
+        }
+        // Merging looks first whether it is merged already, so it can be asked again.
+        if column == "Landing" && !is(&self.get(id)["relanded"]) {
+            self.it(id)["relanded"] = json!(true);
+            return self.land(id);
+        }
+        self.stuck(id, &why, vec![])
+    }
+
+    fn moved(&mut self, id: &str, p: &Value) -> Out {
+        let column = s(self.get(id), "column").to_string();
+        let at = |columns: &[&str]| columns.contains(&column.as_str());
+        match s(p, "do") {
+            "priority" if at(&["Backlog", "Ready"]) => self.it(id)["priority"] = json!(number(&p["priority"])),
+            "ready" if at(&["Backlog", "Dropped"]) => return self.rest(id, "Ready", ""),
+            what @ ("back" | "drop") => {
+                let to = if what == "drop" { "Dropped" } else { "Backlog" };
+                if at(&["Building"]) {
+                    self.it(id)["wish"] = json!(to);
+                } else if at(&["Review", "Approve", "Stuck"]) {
+                    // Whatever is open under the card's key ends.
+                    return self.send(id, to, "stop", json!({}), "");
+                } else if at(&["Backlog", "Ready"]) {
+                    return self.rest(id, to, "");
+                }
+            }
+            "redo" => {
+                let note = text(&p["note"]);
+                let task = &self.get(id)["task"];
+                if !note.trim().is_empty() && is(task) && !is(&task["stopped"]) && at(&["Approve", "Stuck"]) {
+                    self.it(id)["tries"] = json!(0);
+                    return self.redo(id, vec![format!("The person who approves says: {}", line(&note, 2000))], &format!("You sent it back: {}", line(&note, 200)));
+                }
+            }
+            _ => {}
+        }
+        None
+    }
+    fn edited(&mut self, e: &Value) -> Out {
+        let id = s(e, "id");
+        let c = self.state["cards"].get_mut(id)?;
+        if ["Backlog", "Ready"].contains(&s(c, "column")) {
+            let title = line(&text(&e["title"]), 120);
+            if !title.is_empty() {
+                c["title"] = json!(title);
+            }
+            c["text"] = json!(line(&text(&e["text"]), 4000));
+            c["checks"] = json!(lines(&e["checks"], 12));
+        }
+        None
+    }
+
+    pub fn decide(&mut self, p: &Value) -> Out {
+        if is(&p["idea"]) && !is(&p["card"]) {
+            let id = self.next_id('i');
+            self.state["ideas"][&id] = json!({"id": id, "title": line(&text(&p["idea"]), 4000), "answers": [], "column": "Planning", "turn": 0});
+            return self.plan(&id);
+        }
+        if is(&p["add"]) {
+            let from = p["add"]["issue"].as_i64().filter(|n| *n > 0).map_or("you".into(), |n| format!("#{n}"));
+            self.add(&p["add"], &from);
+            return None;
+        }
+        if is(&p["edit"]) {
+            return self.edited(&p["edit"]);
+        }
+        if let Some(id) = p["move"].as_str() {
+            return if self.state["cards"].get(id).is_some() { self.moved(id, p) } else { None };
+        }
+        if is(&p["next"]) {
+            let id = s(due(&self.state)?, "id").to_string();
+            return self.fresh(&id);
+        }
+        let button = p.as_str().and_then(|t| BUTTON.captures(t));
+        let (id, turn) = match &button {
+            Some(m) => (m[2].to_string(), m[3].parse().ok()?),
+            None => {
+                let about = if is(&p["lost"]) { &p["lost"] } else { &p["card"] };
+                (about["id"].as_str()?.to_string(), about["turn"].as_i64()?)
+            }
+        };
+        if self.get(&id).is_null() || number(&self.get(&id)["turn"]) != turn {
+            return None; // late: it has moved on
+        }
+        if let Some(m) = button {
+            return self.said(&id, &m[1]);
+        }
+        if is(&p["lost"]) {
+            return self.lost(&id, p);
+        }
+        match s(self.get(&id), "column") {
+            "Planning" => self.planned(&id, p),
+            "Building" => self.built(&id, p),
+            "Review" => self.reviewed(&id, &p["review"]),
+            "Landing" => self.landed(&id, p),
+            _ => None,
+        }
+    }
+}

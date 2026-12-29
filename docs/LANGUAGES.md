@@ -28,4 +28,4 @@ Commands are plain words, without quotes or a shell. If you need more, put it in
 - **Have git ignore what the build makes.** A file left lying about makes an agent's work unusable.
 - This is not a sandbox: `make` runs whatever the Makefile says.
 
-`test/cpp.test.mjs` takes a C++ project from a card to merged code, with scripted agents. No model has built a C++ card yet.
+A test in `tests/run.rs` takes a C++ project from a card to merged code, with scripted agents. Claude Sonnet has built two small C++ cards.
