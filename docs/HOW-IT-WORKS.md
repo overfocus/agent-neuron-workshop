@@ -9,7 +9,7 @@
 | **Approve** | You see the change and what was found. Merge it, send it back in your own words, or drop it |
 | **Land** | Merges it in a folder of its own, runs the tests on the merged code, and only then moves the project branch |
 
-- **Your `main` is safe.** Finished cards go into a branch called `workshop`. Nothing is pushed, and your own checkout is left alone.
+- **Your `main` is safe.** Finished cards go into a branch called `workshop`. Your own checkout is left alone, and nothing is pushed unless you publish.
 - **One card at a time,** so each starts from what the last one left. A stuck card lets the next one go ahead.
 - **It stops and asks** after three builds of a card, or when the card reaches its limit, $3 unless you say otherwise.
 - **A small finding is not lost.** Once the card is merged, it comes back as a card of its own.
@@ -41,5 +41,6 @@ While a workshop is open, `open.json` in its folder holds the page's address, wi
 | Request | What it does |
 |---|---|
 | `GET /events` | The whole board as JSON, again after every change (server-sent events) |
-| `POST /do` | One action, as JSON: `idea`, `add`, `edit`, `ready`, `back`, `drop`, `redo`, `priority`, `choose`, `model` or `close` |
+| `POST /do` | One action, as JSON: `idea`, `add`, `edit`, `ready`, `back`, `drop`, `redo`, `priority`, `choose`, `model`, `publish` or `latest` (each with the `commit` you were shown) or `close` |
+| `GET /publish`, `GET /latest` | On a project opened with `--github`: what publishing would push, and what is new on GitHub |
 | `GET /diff?id=c2` | What a card changes, as text |

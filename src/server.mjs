@@ -19,11 +19,11 @@ export async function servePage(w, { port = 0, note = '' } = {}) {
   const view = () => {
     const { cards, ideas } = w.state();
     return JSON.stringify({
-      project: w.repo.split('/').at(-1), branch: w.branch, note, over: w.over, usd: w.spent(), total: w.total, models: w.models(), offers,
+      project: w.repo.split('/').at(-1), branch: w.branch, note, over: w.over, usd: w.spent(), total: w.total, models: w.models(), offers, github: w.github?.state,
       ideas: Object.values(ideas).map(({ id, title, column, why, asking }) => ({ id, title, column, why, ask: column === 'Asking' ? asking : undefined })),
       cards: Object.values(cards).map((c) => ({
         id: c.id, title: c.title, text: c.text, checks: c.checks, priority: c.priority, column: c.column, why: c.why, tries: c.tries, since: c.since,
-        usd: w.spent(c.id), limit: c.limit, from: c.from, wish: c.wish, branch: c.column === 'Done' ? w.branch : c.task?.branch, changed: Boolean(c.commit ?? c.task?.commit),
+        usd: w.spent(c.id), limit: c.limit, from: c.from, issue: c.issue, wish: c.wish, branch: c.column === 'Done' ? w.branch : c.task?.branch, changed: Boolean(c.commit ?? c.task?.commit),
         redo: ['Approve', 'Stuck'].includes(c.column) && Boolean(c.task && !c.task.stopped), ask: ['Approve', 'Stuck'].includes(c.column) ? c.asking : undefined,
       })),
     });
@@ -45,9 +45,18 @@ export async function servePage(w, { port = 0, note = '' } = {}) {
     else if (p.do === 'model') {
       try { w.give(p.job, String(p.who ?? '').trim()); } catch (e) { return { ok: false, why: e.message }; }
     }
+    else if (p.do === 'publish') {
+      if (!w.github) return { ok: false, why: 'open the workshop with --github first' };
+      try { return { ok: true, url: await w.github.publish(p.commit) }; } catch (e) { return { ok: false, why: e.message }; }
+    }
+    else if (p.do === 'latest') {
+      if (!w.github) return { ok: false, why: 'open the workshop with --github first' };
+      try { return { ok: true, commit: await w.github.latest(p.commit) }; } catch (e) { return { ok: false, why: e.message }; }
+    }
     else if (p.do === 'close') {
       const busy = Object.values(w.state().cards).find((c) => ['Building', 'Review', 'Landing'].includes(c.column));
       if (busy && !p.now) return { ok: false, why: `${busy.id} is being worked on, and what it did so far would be lost` };
+      if (w.github?.state.busy && !p.now) return { ok: false, why: 'the latest from GitHub is being tested' };
       setTimeout(() => w.close(), 100); // after the answer is out
     } else return { ok: false, why: 'no such move' };
     return { ok: true };
@@ -57,7 +66,19 @@ export async function servePage(w, { port = 0, note = '' } = {}) {
     const url = new URL(req.url, 'http://x');
     if (req.headers.host !== `127.0.0.1:${server.address().port}` || url.searchParams.get('t') !== token) return json(res, 403, { ok: false, why: 'open the address the terminal printed' });
     try {
-      if (req.method === 'POST' && url.pathname === '/do') return json(res, 200, await act(await body(req)));
+      if (req.method === 'POST' && url.pathname === '/do') {
+        const p = await body(req);
+        if (p.do !== 'latest') return json(res, 200, await act(p));
+        // The tests may take longer than a caller waits in silence. Spaces before JSON mean nothing.
+        res.writeHead(200, { 'content-type': 'application/json' });
+        const alive = setInterval(() => res.write(' '), 20_000);
+        res.write(' ');
+        try { return res.end(JSON.stringify(await act(p))); } finally { clearInterval(alive); }
+      }
+      if (req.method === 'GET' && ['/publish', '/latest'].includes(url.pathname)) {
+        if (!w.github) return json(res, 200, { ok: false, why: 'open the workshop with --github first' });
+        return json(res, 200, { ok: true, ...await (url.pathname === '/latest' ? w.github.news() : w.github.preview()) });
+      }
       if (req.method === 'GET' && url.pathname === '/diff') {
         res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' });
         return res.end(w.diff(url.searchParams.get('id')));

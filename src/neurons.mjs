@@ -4,8 +4,9 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname, join } from 'node:path';
 import readline from 'node:readline';
 import { createBoard } from './board.mjs';
+import { mergeTested } from './merge.mjs';
 import { spent } from './purse.mjs';
-import { change, claude, git, install, lock, problemWith, run, serve, testCommand } from './siblings.mjs';
+import { change, claude, git, install, lock, problemWith, serve, testCommand } from './siblings.mjs';
 
 const W = JSON.parse(process.env.WORKSHOP);
 const object = (properties) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
@@ -134,30 +135,9 @@ ${JSON.stringify({ idea, answers }, null, 2)}
     };
     const clash = (why) => ({ payload: { card, clash: why } });
     if (git(W.repo, 'merge-base', commit, tip) === commit) return done(tip);
-    if (['main', 'master'].includes(W.branch)) return clash(`The workshop does not merge into ${W.branch}.`);
     if (has(branch) !== commit) return clash(`${branch} is no longer the commit you approved.`);
-    if (git(W.repo, 'worktree', 'list', '--porcelain').split('\n').includes(`branch refs/heads/${W.branch}`)) return clash(`${W.branch} is checked out somewhere, and moving it would confuse that checkout. Switch that one to another branch, then start again.`);
-
-    const dir = join(W.home, 'work', 'merge');
-    const clear = () => tried(() => git(W.repo, 'worktree', 'remove', '--force', dir)); // ours: it holds only this merge
-    clear();
-    git(W.repo, 'worktree', 'add', '-q', '--detach', dir, tip);
-    try {
-      const failed = tried(() => git(dir, 'merge', '-q', '--no-ff', '-m', `${title} (${card.id})`, commit) || 'merged') !== 'merged';
-      if (failed) return clash(`It no longer fits the project branch: ${git(dir, 'diff', '--name-only', '--diff-filter=U') || 'the merge failed'}.`);
-      const unready = await install(dir);
-      if (unready) return clash(`The merged code could not be tested: ${unready}`);
-      const all = testCommand(dir);
-      for (const command of [tests?.command, all].filter(Boolean)) {
-        const r = await run(dir, command);
-        if (!r.ok) return clash(`The tests fail on the merged code: ${r.why}`);
-      }
-      const merged = git(dir, 'rev-parse', 'HEAD');
-      git(W.repo, 'update-ref', '-m', `workshop: ${card.id}`, `refs/heads/${W.branch}`, merged, tip); // refused if somebody moved it meanwhile
-      return done(merged);
-    } finally {
-      clear();
-    }
+    const r = await mergeTested({ repo: W.repo, branch: W.branch, dir: join(W.home, 'work', 'merge'), tip, commit, message: `${title} (${card.id})`, commands: [tests?.command], note: card.id });
+    return r.why ? clash(r.why) : done(r.commit);
   },
 };
 

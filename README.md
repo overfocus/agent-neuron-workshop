@@ -3,7 +3,7 @@
 **Say what you want built. Decide what gets in.**
 
 The workshop is a small AI software team on your own computer. It plans your idea, writes the tests and the code, and reviews the
-result. Then it stops and asks you. Nothing is merged without your yes, your `main` is never touched, and nothing is pushed.
+result. Then it stops and asks you. Nothing is merged without your yes, your `main` is never touched, and nothing is pushed unless you publish it.
 
 ![The workshop's board, with a finished card waiting for a yes](docs/board.png)
 
@@ -33,6 +33,7 @@ This one costs money: the agents are [Claude Code](https://claude.com/claude-cod
 
 ```sh
 npm link                                                  # once: it makes the command `neuron-workshop`
+neuron-workshop start ~/code/my-project                   # the first time: it asks what it needs to know, and opens it
 neuron-workshop open ~/code/my-project --limit 3 --page   # at most about $3, until you close it
 neuron-workshop close ~/code/my-project
 ```
@@ -45,12 +46,34 @@ neuron-workshop close ~/code/my-project
 Without `--limit` you can look, write cards and merge, but no agent that costs money is asked. Finished cards go to a branch called
 `workshop`, for you to merge into `main` yourself. The board and the working copies are kept in `~/.agent-neuron-workshop`.
 
-Your project must be a git repository with at least one commit, with its tests in files of their own, because those files are locked.
+**New to git or GitHub?** `start` sets up what is missing: a saved history of your project, the name on it, how it is tested, and, if you
+want, a private project on GitHub. It says what it will do before each step, and holds back files that look like secrets. It goes by
+their names and by common kinds of keys, so read the list before you say yes. You can stop, and run it again later.
+
+Without `start`, your project must be a git repository with at least one commit, with its tests in files of their own, because those files are locked.
 An npm project needs nothing more. In any other language, [say how it is tested](docs/LANGUAGES.md) in a small file, `factory.json`:
 
 ```json
 { "test": "make test", "run": ["make", "clang++"], "locked": ["Makefile"] }
 ```
+
+## From GitHub issues to a pull request
+
+```sh
+neuron-workshop open ~/code/my-project --limit 3 --github --page
+```
+
+- **Issues come in as cards.** Put the label `workshop` on an open issue. It turns up in the backlog within a minute, and its
+  task list becomes the card's checks. You start it, as any card.
+- **Only your own label counts.** Anyone can write an issue on a public project, and agents act on its text. So a label that somebody
+  else set is left out, and so is an issue that was edited after you labelled it. The page says so.
+- **You publish.** The button shows what would go out. Then it pushes the `workshop` branch and opens a pull request that closes the
+  issues, or brings the open one up to date. You merge it on GitHub, with a merge commit and not a squash.
+- **Bring in the latest.** The page says when GitHub has work that new cards would not start from. The button shows it, tests it
+  together with your cards, and only then puts it into the `workshop` branch. Your own files are left alone.
+
+It needs [`gh`](https://cli.github.com), signed in, and a remote `origin` on GitHub. `start` sets both up. Without `--github`, nothing is read or pushed.
+An issue comes in once: what is changed or commented there later does not reach the card.
 
 **Prefer the terminal?** [agent-neuron-workshop-tui](https://github.com/overfocus/agent-neuron-workshop-tui) shows the same board there.
 

@@ -37,9 +37,11 @@ export function createBoard({ state, tries, limit, spent, now }) {
   const over = (c) => c.limit - cost(c) < LEAST;
   const find = (id) => cards[id] ?? ideas[id];
 
-  function add({ title, text, checks, priority }, from) {
+  function add({ title, text, checks, priority, issue }, from) {
+    // An issue is one card for good, also when that was dropped.
+    if (issue && Object.values(cards).some((c) => c.issue === issue)) return;
     const id = `c${state.next++}`;
-    cards[id] = { id, title: line(title, 120) || 'Untitled', text: line(text, 4000), checks: lines(checks), priority: Number(priority) || 0, from, column: 'Backlog', turn: 0, tries: 0, limit, since: now(), why: '' };
+    cards[id] = { id, title: line(title, 120) || 'Untitled', text: line(text, 4000), checks: lines(checks), priority: Number(priority) || 0, from, column: 'Backlog', turn: 0, tries: 0, limit, since: now(), why: '', ...(issue && { issue }) };
   }
 
   function send(it, column, to, payload, why = '') {
@@ -207,7 +209,7 @@ export function createBoard({ state, tries, limit, spent, now }) {
       ideas[id] = { id, title: line(p.idea, 4000), answers: [], column: 'Planning', turn: 0 };
       return plan(ideas[id]);
     }
-    if (p?.add) { add(p.add, 'you'); return null; }
+    if (p?.add) { add(p.add, p.add.issue ? `#${p.add.issue}` : 'you'); return null; }
     if (p?.edit) return edited(p.edit);
     if (p?.move) return cards[p.move] ? moved(cards[p.move], p) : null;
     if (p?.next) {
