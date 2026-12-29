@@ -15,11 +15,11 @@ fn calls(home: &Path) -> Vec<Value> {
 }
 /// Dollars spent on a card (or on "plan"); on everything, without a name.
 pub fn spent(home: &Path, who: Option<&str>) -> f64 {
-    calls(home).iter().filter(|c| who.is_none_or(|w| s(c, "who") == w)).map(|c| c["usd"].as_f64().or(c["cap"].as_f64()).unwrap_or(0.0)).sum()
+    calls(home).iter().filter(|c| who.is_none_or(|w| s(c, "who") == w)).map(|c| c["usd"].as_f64().or(c["cap"].as_f64()).unwrap_or(0.0)).sum::<f64>() + 0.0 // the sum of nothing is -0.0
 }
 /// The part of that which is only set aside: the caps of calls that have not said what they cost.
 pub fn held(home: &Path, who: Option<&str>) -> f64 {
-    calls(home).iter().filter(|c| who.is_none_or(|w| s(c, "who") == w) && c["usd"].is_null()).filter_map(|c| c["cap"].as_f64()).sum()
+    calls(home).iter().filter(|c| who.is_none_or(|w| s(c, "who") == w) && c["usd"].is_null()).filter_map(|c| c["cap"].as_f64()).sum::<f64>() + 0.0
 }
 /// What is known of an agent's session: who ran it, and what it had cost.
 pub fn session(home: &Path, id: &str) -> Option<Value> {

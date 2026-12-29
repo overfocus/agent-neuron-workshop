@@ -28,14 +28,17 @@ impl Live {
         let step = json!({"id": id, "who": who, "job": job, "by": by, "cap": cap, "pid": std::process::id(), "began": now(), "beat": now(), "doing": ""});
         let l = Live { file: home.join(format!("live/{id}.json")), log: history_of(home, who), step: Mutex::new(step.clone()), usd: Mutex::new(None) };
         let _ = save_json(&l.file, &step);
-        l.write("began", by);
+        l.write("began", by, None);
         l
     }
-    fn write(&self, kind: &str, text: &str) {
+    fn write(&self, kind: &str, text: &str, full: Option<&str>) {
         let mut line = {
             let step = self.step.lock().unwrap();
             json!({"t": now(), "step": step["id"], "job": step["job"], "kind": kind, "text": text})
         };
+        if let Some(full) = full {
+            line["full"] = json!(full);
+        }
         if kind == "ended" {
             line["usd"] = json!(*self.usd.lock().unwrap());
         }
@@ -52,9 +55,12 @@ impl Live {
             let _ = save_json(&self.file, &step);
         }
     }
-    /// "did" what a tool does, "said" its own words, "failed" why.
-    pub fn did(&self, kind: &str, text: &str) {
-        self.write(kind, text);
+    pub fn failed(&self, why: &str) {
+        self.tell(&Told { kind: "failed", text: why.into(), full: None });
+    }
+    pub fn tell(&self, t: &Told) {
+        let text = &t.text;
+        self.write(t.kind, text, t.full.as_deref());
         let mut step = self.step.lock().unwrap();
         step["doing"] = json!(text);
         step["beat"] = json!(now());
@@ -66,7 +72,7 @@ impl Live {
 }
 impl Drop for Live {
     fn drop(&mut self) {
-        self.write("ended", "");
+        self.write("ended", "", None);
         let _ = fs::remove_file(&self.file);
     }
 }
@@ -91,29 +97,44 @@ pub fn history(home: &Path, who: &str) -> Vec<Value> {
     String::from_utf8_lossy(&bytes).lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
 }
 
-/// What a line of Claude Code's stream says that it does, in words: each as its kind and its text.
-pub fn told(m: &Value, cwd: &Path) -> Vec<(&'static str, String)> {
+/// One thing that an agent did or said.
+pub struct Told {
+    pub kind: &'static str,
+    pub text: String,
+    /// The whole command, when the text is only what it is for, or its beginning.
+    pub full: Option<String>,
+}
+/// What a line of Claude Code's stream says that it does, in words.
+pub fn told(m: &Value, cwd: &Path) -> Vec<Told> {
     if m["type"] != "assistant" {
         return Vec::new();
     }
-    let here = format!("{}/", cwd.display());
-    let line = |t: &str| head(&t.replace(&here, "").split_whitespace().collect::<Vec<_>>().join(" "), 300);
+    // Everything happens in the card's folder, so its long name says nothing.
+    let here = cwd.display().to_string();
+    let line = |t: &str| {
+        let t = t.split_whitespace().collect::<Vec<_>>().join(" ").replace(&format!("{here}/"), "");
+        [";", " &&"].iter().find_map(|end| t.strip_prefix(&format!("cd {here}{end} "))).unwrap_or(&t).to_string()
+    };
+    let one = |kind, text: String| Some(Told { kind, text: head(&line(&text), 300), full: None });
     crate::util::array(&m["message"], "content")
         .iter()
         .filter_map(|c| match s(c, "type") {
-            "text" if !s(c, "text").trim().is_empty() => Some(("said", line(s(c, "text")))),
+            "text" if !s(c, "text").trim().is_empty() => one("said", s(c, "text").into()),
             "tool_use" => {
                 let i = &c["input"];
-                let what = match s(c, "name") {
-                    "StructuredOutput" => return None,
-                    "Bash" if !s(i, "description").is_empty() => format!("{}: {}", s(i, "description"), s(i, "command")),
-                    "Bash" => format!("Run {}", s(i, "command")),
-                    "Read" => format!("Read {}", s(i, "file_path")),
-                    "Edit" | "Write" | "MultiEdit" => format!("Change {}", s(i, "file_path")),
-                    "Grep" | "Glob" => format!("Search for {}", s(i, "pattern")),
-                    other => other.to_string(),
-                };
-                Some(("did", line(&what)))
+                match s(c, "name") {
+                    "StructuredOutput" => None,
+                    "Bash" => {
+                        let (command, what) = (line(s(i, "command")), line(s(i, "description")));
+                        let short = head(&command, 90);
+                        let full = (!what.is_empty() || short != command).then(|| head(&command, 2000));
+                        Some(Told { kind: "did", text: if what.is_empty() { format!("Run {short}") } else { head(&what, 160) }, full })
+                    }
+                    "Read" => one("did", format!("Read {}", s(i, "file_path"))),
+                    "Edit" | "Write" | "MultiEdit" => one("did", format!("Change {}", s(i, "file_path"))),
+                    "Grep" | "Glob" => one("did", format!("Search for {}", head(s(i, "pattern"), 80))),
+                    other => one("did", other.to_string()),
+                }
             }
             _ => None,
         })

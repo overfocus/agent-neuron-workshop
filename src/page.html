@@ -42,6 +42,7 @@
   .doing { font: 13px/1.5 ui-monospace, monospace; }
   #hlog { max-height: 46vh; overflow: auto; background: var(--bg); border-radius: 8px; padding: 10px; font-size: 13px; }
   #hlog h3 { font-size: 13px; margin: 12px 0 4px; } #hlog h3:first-child { margin-top: 0; }
+  #hlog summary { cursor: pointer; } #hlog code { display: block; padding: 4px 0 6px 14px; overflow-wrap: anywhere; }
   #hlog p { overflow-wrap: anywhere; } #hlog .did { font: 12px/1.5 ui-monospace, monospace; color: var(--soft); } #hlog .failed { color: var(--warn); }
   #htext { white-space: pre-wrap; overflow-wrap: anywhere; }
   dialog { width: min(900px, calc(100vw - 32px)); max-height: 86vh; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); padding: 18px; }
@@ -58,6 +59,7 @@
   <p class="soft" id="where"></p>
   <form id="idea"><input name="text" aria-label="Your idea" placeholder="What do you want? For example: let friends split a bill" maxlength="4000"><button class="go">Plan it</button><button type="button" id="add">Write a card yourself</button><button type="button" id="publish" hidden>Publish…</button><button type="button" id="latest" hidden>Bring in the latest…</button></form>
   <details id="who" hidden><summary>Who does what</summary><p class="soft">A model of Claude Code, such as opus, sonnet or haiku, or agent:model, such as ollama:qwen3-coder. It counts from the next call on.</p><div class="row"></div><datalist id="offers"></datalist></details>
+  <p id="queue"></p>
   <div id="github"></div>
   <div id="said" role="status"></div>
 </header>
@@ -135,7 +137,7 @@ const STEPS = [['setup', 'Set up'], ['tests', 'Write tests'], ['build', 'Write c
 const NAMES = { ...Object.fromEntries(STEPS), plan: 'Plan', merge: 'Merge and test' };
 const span = (ms) => { const n = Math.max(0, Math.round(ms / 1000)); return n < 60 ? `${n} s` : `${Math.floor(n / 60)} min ${n % 60} s`; };
 /** What was spent for sure, and what is only set aside for a call that has not said yet. */
-const money = (x, busy) => { const sure = Math.max(0, x.usd - (x.held ?? 0)); return `$${sure.toFixed(2)} spent${x.held ? (busy ? `, up to $${x.held.toFixed(2)} more for what runs now` : `, and up to $${x.held.toFixed(2)} by a call that never said`) : ''}`; };
+const money = (x, busy) => { return `$${x.usd.toFixed(2)} spent${x.held ? (busy ? `, up to $${x.held.toFixed(2)} more for what runs now` : `, and up to $${x.held.toFixed(2)} by a call that never said`) : ''}`; };
 /** Drawn by itself each second, so that the buttons below stay where they are. */
 function drawNow() {
   const running = view.over ? [] : view.running ?? [];
@@ -161,6 +163,7 @@ async function drawHistory() {
   let did;
   try { ({ did } = await (await fetch(`activity?t=${T}&id=${c.log}`)).json()); } catch { return; }
   if (shown !== c) return;
+  const open = new Set([...$('hlog').querySelectorAll('details[open]')].map((d) => d.dataset.at));
   const box = $('hlog'), end = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
   // Reviewers work at the same time, so their lines are put with their step.
   const steps = new Map();
@@ -170,7 +173,12 @@ async function drawHistory() {
     const cost = over && typeof last.usd === 'number' ? ` · $${last.usd.toFixed(2)}` : '';
     const runs = (view.running ?? []).some((r) => r.id === last.step);
     return [el('h3', { textContent: `${new Date(ls[0].t).toLocaleTimeString()} · ${NAMES[last.job] ?? last.job} · ${over ? span(last.t - ls[0].t) : runs ? 'running' : 'cut off'}${cost}` }),
-      ...ls.filter((l) => l.text && !['began', 'ended'].includes(l.kind)).map((l) => el('p', { className: l.kind, textContent: l.text }))];
+      ...ls.filter((l) => l.text && !['began', 'ended'].includes(l.kind)).map((l) => {
+        if (!l.full) return el('p', { className: l.kind, textContent: l.text });
+        const d = el('details', { className: l.kind, open: open.has(String(l.t)) }, el('summary', { textContent: l.text }), el('code', { textContent: l.full }));
+        d.dataset.at = l.t;
+        return d;
+      })];
   }));
   if (!did.length) box.textContent = 'Nothing yet.';
   if (end) box.scrollTop = box.scrollHeight;
@@ -192,14 +200,24 @@ function sendBack(c) {
   $('back').onclose = () => { if ($('back').returnValue === 'send') act({ do: 'redo', id: c.id, note: f.elements.note.value }); };
   $('back').showModal();
 }
-function form(c) {
+/** What the queue may cost, against what is left. */
+function forecast(q) {
+  if (!q) return '';
+  const many = `${q.cards} card${q.cards === 1 ? '' : 's'} ready`, left = `$${q.left.toFixed(2)} is left to spend`;
+  if (!q.each) return `${many}, and ${left}. None is done yet, so nobody knows what they cost.`;
+  const all = q.each * q.cards;
+  return `${many}: about $${all.toFixed(2)}, if each costs what the finished ones did ($${q.each.toFixed(2)}). ${left}${all > q.left ? `, so perhaps ${Math.floor(q.left / q.each)} of them. The rest would stop there and ask you.` : '.'}`;
+}
+/** `i` is a suggestion that becomes a card: only you can say how to tell that it is done. */
+function form(c, i) {
   const f = $('form').querySelector('form');
-  $('ftitle').textContent = c ? `Edit ${c.id}` : 'A new card';
-  f.elements.title.value = c?.title ?? '';
-  f.elements.text.value = c?.text ?? '';
+  $('ftitle').textContent = i ? 'Make it a card: how will you tell that it is done?' : c ? `Edit ${c.id}` : 'A new card';
+  f.elements.checks.required = Boolean(i || c?.waits && !c.checks?.length);
+  f.elements.title.value = (i ?? c)?.title ?? '';
+  f.elements.text.value = (i ?? c)?.text ?? '';
   f.elements.checks.value = (c?.checks ?? []).join('\n');
   $('form').returnValue = '';
-  $('form').onclose = () => { if ($('form').returnValue === 'save') act({ do: c ? 'edit' : 'add', id: c?.id, title: f.elements.title.value, text: f.elements.text.value, checks: f.elements.checks.value }); };
+  $('form').onclose = () => { if ($('form').returnValue === 'save') act({ ...(i ? { do: 'suggestion', id: i.id, to: 'card' } : { do: c ? 'edit' : 'add', id: c?.id }), title: f.elements.title.value, text: f.elements.text.value, checks: f.elements.checks.value }); };
   $('form').showModal();
 }
 
@@ -228,7 +246,7 @@ function post(i) {
 function drawSuggestion(i) {
   const to = (text, where) => button(i.id, text, () => act({ do: 'suggestion', id: i.id, to: where }));
   return el('div', { className: 'ask idea' }, el('b', { textContent: i.title }), el('span', { className: 'soft', textContent: `  suggested by an agent, from ${i.from}` }), el('p', { textContent: i.text }),
-    el('div', { className: 'row' }, view.github ? button(i.id, 'Post it as an issue…', () => post(i)) : null, to('Make it a card', 'card'), to('Drop it', 'drop')));
+    el('div', { className: 'row' }, view.github ? button(i.id, 'Post it as an issue…', () => post(i)) : null, button(i.id, 'Make it a card…', () => form(null, i)), to('Drop it', 'drop')));
 }
 function drawCard(c) {
   const row = el('div', { className: 'row' });
@@ -237,6 +255,7 @@ function drawCard(c) {
   if (whole) move('Plan it as several cards', 'plan');
   if (['Backlog', 'Dropped'].includes(c.column)) move(whole ? 'Build it as one card' : 'Start it', 'ready');
   if (c.column === 'Ready') { move('Sooner', 'priority', { priority: c.priority + 1 }); move('Not yet', 'back'); }
+  if (c.waits && c.checks?.length) move('Start it anyway', 'anyway');
   if (['Backlog', 'Ready'].includes(c.column)) row.append(button(c.id, 'Edit', () => form(c)));
   if (c.column === 'Backlog') move('Drop', 'drop');
   if (['Building', 'Review'].includes(c.column) && !c.wish) move('Stop', 'back');
@@ -277,6 +296,8 @@ function draw() {
   // Drawing again must not take the keyboard away from the button it is on.
   const spot = document.activeElement?.dataset?.spot, left = $('cols').scrollLeft;
   $('where').textContent = view.project ? `${view.note ? `${view.note} ` : ''}Finished cards go into the branch "${view.branch}" of ${view.project}. It never touches main, and ${view.github ? 'pushes only when you publish' : 'never pushes'}. Planning included: ${money(view, view.running?.length)}${view.total !== undefined ? `, limit $${view.total.toFixed(2)}` : ''}.` : '';
+  $('queue').textContent = forecast(view.queue);
+  $('queue').style.color = view.queue?.each * view.queue?.cards > view.queue?.left ? 'var(--warn)' : '';
   const planning = view.ideas.filter((i) => i.column === 'Planning');
   $('you').replaceChildren(...[...view.ideas, ...view.cards].filter((x) => x.ask).map(drawAsk), ...(view.suggestions ?? []).map(drawSuggestion), ...planning.map((i) => el('p', { className: 'soft', textContent: `Being planned: ${i.title}` })));
   $('cols').replaceChildren(...COLUMNS.map(([name, rule]) => {

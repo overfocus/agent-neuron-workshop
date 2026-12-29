@@ -1,5 +1,6 @@
 //! The workshop's page, on this computer only. It can press your buttons, so every request needs the token in the page's
 //! address, and one that names another host is refused: another site open in the same browser can do neither.
+use crate::board::waits;
 use crate::github::GitHub;
 use crate::http::read_head;
 use crate::util::{Res, array, random_hex, s, sleep};
@@ -132,17 +133,27 @@ impl Page {
                 let task = &c["task"];
                 let asks = ["Approve", "Stuck"].contains(&s(c, "column"));
                 let done = c["column"] == "Done";
+                let waits = if c["column"] == "Ready" { waits(&state, c) } else { None };
+                let held = w.held(c["id"].as_str());
                 tidy(json!({
-                    "id": c["id"], "title": c["title"], "text": c["text"], "checks": c["checks"], "priority": c["priority"], "column": c["column"], "why": c["why"], "tries": c["tries"], "since": c["since"],
-                    "usd": w.spent(c["id"].as_str()), "held": w.held(c["id"].as_str()), "limit": c["limit"], "from": c["from"], "issue": c["issue"], "into": c["into"], "sentBack": c["sentBack"], "built": task["built"]["summary"], "files": task["built"]["files"], "of": c["of"], "wish": c["wish"], "branch": if done { json!(w.branch) } else { task["branch"].clone() },
+                    "id": c["id"], "title": c["title"], "text": c["text"], "checks": c["checks"], "priority": c["priority"], "column": c["column"], "why": if waits.is_some() { json!(waits) } else { c["why"].clone() }, "waits": waits, "tries": c["tries"], "since": c["since"],
+                    "usd": (w.spent(c["id"].as_str()) - held).max(0.0), "held": held, "limit": c["limit"], "from": c["from"], "issue": c["issue"], "into": c["into"], "sentBack": c["sentBack"], "built": task["built"]["summary"], "files": task["built"]["files"], "of": c["of"], "wish": c["wish"], "branch": if done { json!(w.branch) } else { task["branch"].clone() },
                     "changed": c["commit"].is_string() || task["commit"].is_string(), "redo": asks && task.is_object() && task["stopped"] != true, "ask": if asks { &c["asking"] } else { &Value::Null },
                 }))
             })
             .collect();
         let suggestions: Vec<Value> = all("suggestions").into_iter().filter(|i| i["column"] == "Suggested").collect();
+        let held = w.held(None);
+        // What the ready cards may cost, going by those that are done.
+        let ready = cards.iter().filter(|c| c["column"] == "Ready").count();
+        let costs: Vec<f64> = cards.iter().filter(|c| c["column"] == "Done").filter_map(|c| c["usd"].as_f64()).filter(|n| *n > 0.0).collect();
+        let queue = w.total.filter(|_| ready > 0).map(|t| {
+            let each = (!costs.is_empty()).then(|| costs.iter().sum::<f64>() / costs.len() as f64);
+            json!({"cards": ready, "each": each, "left": (t - w.spent(None)).max(0.0)})
+        });
         let name = w.repo.file_name().map(|n| n.to_string_lossy().into_owned());
         tidy(json!({
-            "project": name, "branch": w.branch, "note": self.note, "over": w.over(), "usd": w.spent(None), "held": w.held(None), "running": w.running(), "total": w.total, "models": w.models(), "offers": *self.offers.lock().unwrap(),
+            "project": name, "branch": w.branch, "note": self.note, "over": w.over(), "usd": (w.spent(None) - held).max(0.0), "held": held, "queue": queue, "running": w.running(), "total": w.total, "models": w.models(), "offers": *self.offers.lock().unwrap(),
             "github": w.github.get().map(|g| g.view()), "ideas": ideas, "cards": cards, "suggestions": suggestions,
         }))
         .to_string()
@@ -161,11 +172,11 @@ impl Page {
             "choose" => return said(w.choose(id, s(p, "option"))),
             "suggestion" if w.suggestion(id).is_none() => return no("that suggestion is not open any more"),
             "suggestion" => match s(p, "to") {
-                "issue" => return hub(&|g| Ok(json!({"ok": true, "url": g.post(|| w.suggestion(id), |url| w.suggested(id, "posted", url))?}))),
-                to @ ("card" | "drop") => w.suggested(id, to, ""),
+                "issue" => return hub(&|g| Ok(json!({"ok": true, "url": g.post(|| w.suggestion(id), |url| w.suggested(id, "posted", json!({"url": url})))?}))),
+                to @ ("card" | "drop") => w.suggested(id, to, json!({"title": p["title"], "text": p["text"], "checks": lines(&p["checks"])})),
                 _ => return no("no such move"),
             },
-            "ready" | "back" | "drop" | "redo" | "priority" | "plan" => w.go_with(id, what, json!({"note": p["note"], "priority": p["priority"]})),
+            "ready" | "back" | "drop" | "redo" | "priority" | "plan" | "anyway" => w.go_with(id, what, json!({"note": p["note"], "priority": p["priority"]})),
             "model" => return said(w.give(s(p, "job"), s(p, "who").trim())),
             "publish" => return hub(&|g| Ok(json!({"ok": true, "url": g.publish(s(p, "commit"))?}))),
             "latest" => return hub(&|g| Ok(json!({"ok": true, "commit": g.latest(s(p, "commit"))?}))),

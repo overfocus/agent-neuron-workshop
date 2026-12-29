@@ -163,7 +163,7 @@ fn once(shop: &Shop, a: &Ask, id: &str, again: bool, stop: &Stop) -> Result<Answ
     let live = Live::begin(home, on, a.job, s(&who, "who"), (!mind.free).then_some(cap));
     let answer = paid(shop, a, id, again, stop, &mind, (&call, cap), &live);
     if let Err(e) = &answer {
-        live.did("failed", &e.why);
+        live.failed(&e.why);
     }
     answer
 }
@@ -367,8 +367,8 @@ fn code(shop: &Shop, a: &Ask, mind: &Agent, prompt: &str, cap: f64, session: Vec
         live.beat();
         if let Ok(m) = serde_json::from_str::<Value>(&l) {
             begun = true;
-            for (kind, text) in told(&m, &a.cwd) {
-                live.did(kind, &text);
+            for t in told(&m, &a.cwd) {
+                live.tell(&t);
             }
             if m["type"] == "result" {
                 result = Some(m); // the last one: a late message can start another turn after one
