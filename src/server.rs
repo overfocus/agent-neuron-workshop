@@ -134,7 +134,7 @@ impl Page {
                 let done = c["column"] == "Done";
                 tidy(json!({
                     "id": c["id"], "title": c["title"], "text": c["text"], "checks": c["checks"], "priority": c["priority"], "column": c["column"], "why": c["why"], "tries": c["tries"], "since": c["since"],
-                    "usd": w.spent(c["id"].as_str()), "limit": c["limit"], "from": c["from"], "issue": c["issue"], "into": c["into"], "of": c["of"], "wish": c["wish"], "branch": if done { json!(w.branch) } else { task["branch"].clone() },
+                    "usd": w.spent(c["id"].as_str()), "held": w.held(c["id"].as_str()), "limit": c["limit"], "from": c["from"], "issue": c["issue"], "into": c["into"], "sentBack": c["sentBack"], "built": task["built"]["summary"], "files": task["built"]["files"], "of": c["of"], "wish": c["wish"], "branch": if done { json!(w.branch) } else { task["branch"].clone() },
                     "changed": c["commit"].is_string() || task["commit"].is_string(), "redo": asks && task.is_object() && task["stopped"] != true, "ask": if asks { &c["asking"] } else { &Value::Null },
                 }))
             })
@@ -142,7 +142,7 @@ impl Page {
         let suggestions: Vec<Value> = all("suggestions").into_iter().filter(|i| i["column"] == "Suggested").collect();
         let name = w.repo.file_name().map(|n| n.to_string_lossy().into_owned());
         tidy(json!({
-            "project": name, "branch": w.branch, "note": self.note, "over": w.over(), "usd": w.spent(None), "total": w.total, "models": w.models(), "offers": *self.offers.lock().unwrap(),
+            "project": name, "branch": w.branch, "note": self.note, "over": w.over(), "usd": w.spent(None), "held": w.held(None), "running": w.running(), "total": w.total, "models": w.models(), "offers": *self.offers.lock().unwrap(),
             "github": w.github.get().map(|g| g.view()), "ideas": ideas, "cards": cards, "suggestions": suggestions,
         }))
         .to_string()
@@ -248,6 +248,7 @@ impl Page {
                 }
                 json("200 OK", v)
             }
+            ("GET", "/activity") => json("200 OK", json!({"ok": true, "did": self.w.history(asked("id"))})),
             ("GET", "/diff") => {
                 let text = self.w.diff(asked("id")).unwrap_or_else(|e| e);
                 format!("{}{text}", head("200 OK", "Content-Type: text/plain; charset=utf-8\r\nX-Content-Type-Options: nosniff\r\n"))

@@ -3,6 +3,7 @@
 //!
 //! An agent that is silent for long is stopped. When it stalls or dies on the way, the next try resumes its session and keeps
 //! the work done so far. An answer that is an error (over its cap, a failed service) is not tried again: a cap is a cap.
+use crate::live::{Live, told};
 use crate::models::{self, Agent};
 use crate::project::tools_in;
 use crate::purse::{self, Want, settle, take};
@@ -159,6 +160,18 @@ fn once(shop: &Shop, a: &Ask, id: &str, again: bool, stop: &Stop) -> Result<Answ
         _ => return fail("no card is being worked on"),
     };
     let (call, cap) = take(home, &Want { who: on, job: a.job, by: &mind.by, cap, limit, total: shop.total, free: mind.free }).map_err(to)?;
+    let live = Live::begin(home, on, a.job, s(&who, "who"), (!mind.free).then_some(cap));
+    let answer = paid(shop, a, id, again, stop, &mind, (&call, cap), &live);
+    if let Err(e) = &answer {
+        live.did("failed", &e.why);
+    }
+    answer
+}
+/// The call itself, with its money set aside.
+#[allow(clippy::too_many_arguments)]
+fn paid(shop: &Shop, a: &Ask, id: &str, again: bool, stop: &Stop, mind: &Agent, (call, cap): (&str, f64), live: &Live) -> Result<Answer, Fail> {
+    let to = |why: String| Fail { why, lost: false };
+    let home = &shop.home;
 
     let prompt = if again { format!("{CONTINUE}{}", a.prompt) } else { a.prompt.clone() };
     // What is resumed: the try that was lost, or the session of an earlier step, as a fork.
@@ -166,7 +179,7 @@ fn once(shop: &Shop, a: &Ask, id: &str, again: bool, stop: &Stop) -> Result<Answ
     let before = resumed.as_ref().and_then(|(r, _)| purse::session(home, r));
     let (value, total) = match &mind.command {
         Some(command) => {
-            let (value, usd) = own(a, &mind, command, &prompt, cap, stop)?;
+            let (value, usd) = own(a, mind, command, &prompt, cap, stop, live)?;
             // As Claude Code does, a resumed session reports what came before it too.
             (value, before.as_ref().and_then(|b| b["total"].as_f64()).unwrap_or(0.0) + usd)
         }
@@ -183,12 +196,13 @@ fn once(shop: &Shop, a: &Ask, id: &str, again: bool, stop: &Stop) -> Result<Answ
                 v.extend(["--session-id".into(), id.into()]);
                 v
             };
-            let r = code(shop, a, &mind, &prompt, cap, session, stop)?;
+            let r = code(shop, a, mind, &prompt, cap, session, stop, live)?;
             let cost = r["total_cost_usd"].as_f64();
             // Without a result nobody knows what it cost, so it stays at its cap. A free model costs nothing, whatever is said.
             if let Some(total) = cost {
                 let resumed = resumed.as_ref().filter(|_| !theirs).map(|(r, _)| r.as_str());
-                settle(home, &call, if mind.free { 0.0 } else { total }, r["session_id"].as_str().unwrap_or(id), resumed).map_err(to)?;
+                settle(home, call, if mind.free { 0.0 } else { total }, r["session_id"].as_str().unwrap_or(id), resumed).map_err(to)?;
+                live.cost(purse::cost(home, call));
             }
             if r["is_error"] == true || !r["structured_output"].is_object() {
                 let said = r["result"].as_str().filter(|t| !t.is_empty()).unwrap_or("no answer in the shape that was asked for");
@@ -199,7 +213,8 @@ fn once(shop: &Shop, a: &Ask, id: &str, again: bool, stop: &Stop) -> Result<Answ
             return Ok(Answer { value: r["structured_output"].clone(), session: id.into(), usd: (total - had).max(0.0), total, retried: None });
         }
     };
-    settle(home, &call, total, id, resumed.as_ref().map(|(r, _)| r.as_str())).map_err(to)?;
+    settle(home, call, total, id, resumed.as_ref().map(|(r, _)| r.as_str())).map_err(to)?;
+    live.cost(purse::cost(home, call));
     let had = a.resume.as_ref().map_or(0.0, |r| r.1);
     Ok(Answer { value, session: id.into(), usd: (total - had).max(0.0), total, retried: None })
 }
@@ -289,8 +304,9 @@ impl Running {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 /// Claude Code, on your account or with another service's model behind it. The answer is its `result` line.
-fn code(shop: &Shop, a: &Ask, mind: &Agent, prompt: &str, cap: f64, session: Vec<String>, stop: &Stop) -> Result<Value, Fail> {
+fn code(shop: &Shop, a: &Ask, mind: &Agent, prompt: &str, cap: f64, session: Vec<String>, stop: &Stop, live: &Live) -> Result<Value, Fail> {
     let cap = if mind.free { "100".into() } else { cap.to_string() };
     let schema = a.schema.to_string();
     let mut c = Command::new(shop.claude.first().map(String::as_str).unwrap_or("claude"));
@@ -348,8 +364,12 @@ fn code(shop: &Shop, a: &Ask, mind: &Agent, prompt: &str, cap: f64, session: Vec
     let mut running = start(c, input)?;
     let (mut begun, mut result) = (false, None);
     let ended = running.follow(Duration::from_millis(a.stall_ms), stop, |l| {
+        live.beat();
         if let Ok(m) = serde_json::from_str::<Value>(&l) {
             begun = true;
+            for (kind, text) in told(&m, &a.cwd) {
+                live.did(kind, &text);
+            }
             if m["type"] == "result" {
                 result = Some(m); // the last one: a late message can start another turn after one
             }
@@ -366,7 +386,7 @@ fn code(shop: &Shop, a: &Ask, mind: &Agent, prompt: &str, cap: f64, session: Vec
 }
 
 /// Any program: the job as JSON on its standard input, `{ "answer": …, "usd": 0.12 }` on its standard output.
-fn own(a: &Ask, mind: &Agent, command: &[String], prompt: &str, cap: f64, stop: &Stop) -> Result<(Value, f64), Fail> {
+fn own(a: &Ask, mind: &Agent, command: &[String], prompt: &str, cap: f64, stop: &Stop, live: &Live) -> Result<(Value, f64), Fail> {
     let writes = a.tools == WRITE;
     let system: Vec<&str> = a.system.into_iter().chain(writes.then_some(RULE)).collect();
     let input = json!({"job": a.job, "model": mind.model, "system": system.join("\n\n"), "prompt": prompt, "schema": a.schema, "writes": writes, "usd": cap}).to_string();
@@ -374,7 +394,10 @@ fn own(a: &Ask, mind: &Agent, command: &[String], prompt: &str, cap: f64, stop: 
     c.args(&command[1..]).current_dir(&a.cwd).env_remove("WORKSHOP").envs(mind.env.iter().map(|(k, v)| (k, v)));
     let mut running = start(c, Some(input)).map_err(|e| Fail { why: format!("{}: {}", mind.by, e.why), ..e })?;
     let mut out = String::new();
-    let exit = running.follow(Duration::from_millis(a.stall_ms), stop, |l| out += &l)?;
+    let exit = running.follow(Duration::from_millis(a.stall_ms), stop, |l| {
+        live.beat();
+        out += &l
+    })?;
     let said: Value = serde_json::from_str(&out).unwrap_or(Value::Null);
     if exit != Some(0) {
         let err = running.err.lock().unwrap().trim().to_string();

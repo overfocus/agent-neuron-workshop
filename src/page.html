@@ -27,6 +27,7 @@
   .ask { background: var(--card); border: 2px solid var(--mark); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; max-width: 900px; overflow-wrap: anywhere; }
   .ask.stuck { border-color: var(--warn); }
   .ask.idea { border: 1px solid var(--line); }
+  .built { background: var(--bg); border-radius: 8px; padding: 8px 12px; margin: 8px 0; font-size: 14px; max-height: 40vh; overflow: auto; } .built p { white-space: pre-wrap; }
   .ask ul { margin: 6px 0; padding-left: 18px; font-size: 14px; }
   .row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   #cols { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(180px, 1fr); gap: 8px; overflow-x: auto; padding: 14px 20px 20px; }
@@ -34,6 +35,15 @@
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; margin-bottom: 8px; overflow-wrap: anywhere; }
   .card .row button { font-size: 13px; padding: 3px 9px; min-height: 30px; }
   .card.busy { border-color: var(--mark); }
+  #now .run { border-left: 3px solid var(--mark); padding: 2px 0 2px 12px; margin: 10px 0; max-width: 900px; overflow-wrap: anywhere; }
+  #now .run.quiet { border-color: var(--warn); }
+  .steps { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0; padding: 0; list-style: none; font-size: 13px; color: var(--soft); }
+  .steps .on { color: var(--mark); font-weight: 600; }
+  .doing { font: 13px/1.5 ui-monospace, monospace; }
+  #hlog { max-height: 46vh; overflow: auto; background: var(--bg); border-radius: 8px; padding: 10px; font-size: 13px; }
+  #hlog h3 { font-size: 13px; margin: 12px 0 4px; } #hlog h3:first-child { margin-top: 0; }
+  #hlog p { overflow-wrap: anywhere; } #hlog .did { font: 12px/1.5 ui-monospace, monospace; color: var(--soft); } #hlog .failed { color: var(--warn); }
+  #htext { white-space: pre-wrap; overflow-wrap: anywhere; }
   dialog { width: min(900px, calc(100vw - 32px)); max-height: 86vh; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); padding: 18px; }
   dialog::backdrop { background: rgb(0 0 0 / .45); }
   dialog label { display: block; margin-bottom: 12px; font-size: 14px; }
@@ -51,6 +61,7 @@
   <div id="github"></div>
   <div id="said" role="status"></div>
 </header>
+<section id="now" aria-label="Being done now" style="padding: 0 20px"></section>
 <section id="you" aria-label="Waiting for you"></section>
 <main id="cols"></main>
 <dialog id="form"><form method="dialog">
@@ -61,6 +72,7 @@
   <div class="row"><button class="go" value="save">Save</button><button value="no" formnovalidate>Close</button></div>
 </form></dialog>
 <dialog id="diff"><h2 id="dtitle"></h2><pre id="dtext" tabindex="0"></pre><form method="dialog"><button>Close</button></form></dialog>
+<dialog id="history"><h2 id="htitle"></h2><p id="htext"></p><div id="hlog" tabindex="0"></div><form method="dialog"><div class="row"><button>Close</button></div></form></dialog>
 <dialog id="out"><form method="dialog">
   <h2 id="otitle"></h2><p id="owhat"></p><pre id="olist" tabindex="0"></pre>
   <div class="row"><button class="go" value="go" id="ogo">Publish it</button><button value="no">Close</button></div>
@@ -119,6 +131,60 @@ async function trade(what) {
   $('out').onclose = async () => { if ($('out').returnValue === 'go') await act({ do: what, commit: p.commit }, out ? 'Publishing…' : 'Testing it together with your cards…'); };
   $('out').showModal();
 }
+const STEPS = [['setup', 'Set up'], ['tests', 'Write tests'], ['build', 'Write code'], ['run-tests', 'Run the tests'], ['verify', 'Check'], ['review', 'Review'], ['you', 'Your yes']];
+const NAMES = { ...Object.fromEntries(STEPS), plan: 'Plan', merge: 'Merge and test' };
+const span = (ms) => { const n = Math.max(0, Math.round(ms / 1000)); return n < 60 ? `${n} s` : `${Math.floor(n / 60)} min ${n % 60} s`; };
+/** What was spent for sure, and what is only set aside for a call that has not said yet. */
+const money = (x, busy) => { const sure = Math.max(0, x.usd - (x.held ?? 0)); return `$${sure.toFixed(2)} spent${x.held ? (busy ? `, up to $${x.held.toFixed(2)} more for what runs now` : `, and up to $${x.held.toFixed(2)} by a call that never said`) : ''}`; };
+/** Drawn by itself each second, so that the buttons below stay where they are. */
+function drawNow() {
+  const running = view.over ? [] : view.running ?? [];
+  const all = Object.groupBy ? Object.groupBy(running, (r) => r.who) : running.reduce((o, r) => { (o[r.who] ??= []).push(r); return o; }, {});
+  $('now').replaceChildren(...Object.entries(all).map(([who, runs]) => {
+    const c = view.cards.find((x) => x.id === who), r = runs[0], at = STEPS.findIndex(([j]) => j === r.job);
+    const quiet = r.cap !== undefined && r.job !== 'review' && Date.now() - r.beat > 60000;
+    const many = runs.length > 1 ? `${runs.length} reviewers at work` : r.job === 'review' ? 'A reviewer at work' : NAMES[r.job] ?? r.job;
+    return el('div', { className: `run${quiet ? ' quiet' : ''}` },
+      el('b', { textContent: c ? `${c.title} ` : 'Planning ' }), el('span', { className: 'soft', textContent: `${c ? `${who} · ` : ''}${many}${r.cap !== undefined && r.cap !== null ? ` with ${r.by}` : ''} · ${span(Date.now() - r.began)}` }),
+      at >= 0 ? el('ol', { className: 'steps' }, ...STEPS.map(([, name], n) => el('li', { className: n === at ? 'on' : '', textContent: `${n < at ? '✓ ' : n === at ? '● ' : ''}${name}` }))) : null,
+      el('p', { className: 'doing', textContent: runs.map((x) => x.doing).filter(Boolean).at(-1) ?? '' }),
+      quiet ? el('p', { textContent: `Nothing heard for ${span(Date.now() - r.beat)}. A long command can take this long. If it stays silent, it is stopped and tried again by itself.` }) : null);
+  }));
+  const asks = [...view.ideas, ...view.cards].filter((x) => x.ask).length;
+  document.title = view.over ? 'Closed · The workshop' : asks ? `(${asks}) needs you · The workshop` : running.length ? `● ${NAMES[running[0].job] ?? 'Working'} · The workshop` : 'The workshop';
+}
+setInterval(drawNow, 1000);
+let shown = null;
+async function drawHistory() {
+  const c = shown;
+  if (!c) return;
+  let did;
+  try { ({ did } = await (await fetch(`activity?t=${T}&id=${c.log}`)).json()); } catch { return; }
+  if (shown !== c) return;
+  const box = $('hlog'), end = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  // Reviewers work at the same time, so their lines are put with their step.
+  const steps = new Map();
+  for (const l of did) { if (!steps.has(l.step)) steps.set(l.step, []); steps.get(l.step).push(l); }
+  box.replaceChildren(...[...steps.values()].flatMap((ls) => {
+    const last = ls.at(-1), over = last.kind === 'ended';
+    const cost = over && typeof last.usd === 'number' ? ` · $${last.usd.toFixed(2)}` : '';
+    const runs = (view.running ?? []).some((r) => r.id === last.step);
+    return [el('h3', { textContent: `${new Date(ls[0].t).toLocaleTimeString()} · ${NAMES[last.job] ?? last.job} · ${over ? span(last.t - ls[0].t) : runs ? 'running' : 'cut off'}${cost}` }),
+      ...ls.filter((l) => l.text && !['began', 'ended'].includes(l.kind)).map((l) => el('p', { className: l.kind, textContent: l.text }))];
+  }));
+  if (!did.length) box.textContent = 'Nothing yet.';
+  if (end) box.scrollTop = box.scrollHeight;
+}
+function details(c) {
+  shown = { log: c.column === 'Planned' ? 'plan' : c.id };
+  $('htitle').textContent = `${c.title} (${c.id})`;
+  $('htext').textContent = [c.text, ...(c.checks ?? []).filter((x) => !c.text?.includes(x)).map((x) => `- ${x}`), ...(c.sentBack ?? []).map((x) => `You sent it back: ${x}`)].filter(Boolean).join('\n');
+  $('hlog').textContent = '';
+  $('history').onclose = () => { shown = null; };
+  $('history').showModal();
+  drawHistory();
+}
+setInterval(drawHistory, 2000);
 function sendBack(c) {
   const f = $('back').querySelector('form');
   f.elements.note.value = '';
@@ -140,9 +206,12 @@ function form(c) {
 function drawAsk(it) {
   const { why, notes, buttons } = it.ask;
   const row = el('div', { className: 'row' }, ...buttons.map(([id, label], n) => button(it.id, label, () => act({ do: 'choose', id: it.id, option: id }), n === 0 && it.column !== 'Asking' ? 'go' : '')));
+  if (it.checks) row.append(button(it.id, 'What happened', () => details(it)));
   if (it.changed) row.append(button(it.id, 'See the change', () => showDiff(it)));
   if (it.redo) row.append(button(it.id, 'Send it back, and say why', () => sendBack(it)));
-  return el('div', { className: `ask${it.column === 'Stuck' ? ' stuck' : ''}` }, el('b', { textContent: it.title }), el('span', { className: 'soft', textContent: `  ${it.id}` }), el('p', { textContent: why }), notes?.length ? el('ul', {}, ...notes.map((n) => el('li', { textContent: n }))) : null, row);
+  return el('div', { className: `ask${it.column === 'Stuck' ? ' stuck' : ''}` }, el('b', { textContent: it.title }), el('span', { className: 'soft', textContent: `  ${it.id}` }), el('p', { textContent: why }),
+    it.built && it.column === 'Approve' ? el('div', { className: 'built' }, el('b', { textContent: `What the builder says it did${it.files?.length ? ` (${it.files.length} file${it.files.length === 1 ? '' : 's'})` : ''}` }), el('p', { textContent: it.built.replaceAll('**', '') })) : null,
+    notes?.length ? el('ul', {}, ...notes.map((n) => el('li', { textContent: n }))) : null, row);
 }
 /** Shows the issue as it would be, and where, before it is posted. */
 function post(i) {
@@ -158,21 +227,24 @@ function post(i) {
 }
 function drawSuggestion(i) {
   const to = (text, where) => button(i.id, text, () => act({ do: 'suggestion', id: i.id, to: where }));
-  return el('div', { className: 'ask idea' }, el('b', { textContent: i.title }), el('span', { className: 'soft', textContent: `  suggested by the planner, from ${i.from}` }), el('p', { textContent: i.text }),
+  return el('div', { className: 'ask idea' }, el('b', { textContent: i.title }), el('span', { className: 'soft', textContent: `  suggested by an agent, from ${i.from}` }), el('p', { textContent: i.text }),
     el('div', { className: 'row' }, view.github ? button(i.id, 'Post it as an issue…', () => post(i)) : null, to('Make it a card', 'card'), to('Drop it', 'drop')));
 }
 function drawCard(c) {
   const row = el('div', { className: 'row' });
   const move = (text, what, more) => row.append(button(c.id, text, () => act({ do: what, id: c.id, ...more })));
-  if (['Backlog', 'Dropped'].includes(c.column)) move('Start it', 'ready');
-  if (c.column === 'Backlog' && !/^i/.test(c.from)) move('Plan it as several cards', 'plan'); // not one that came from a plan
+  const whole = c.column === 'Backlog' && !/^i/.test(c.from); // not one that came from a plan
+  if (whole) move('Plan it as several cards', 'plan');
+  if (['Backlog', 'Dropped'].includes(c.column)) move(whole ? 'Build it as one card' : 'Start it', 'ready');
   if (c.column === 'Ready') { move('Sooner', 'priority', { priority: c.priority + 1 }); move('Not yet', 'back'); }
   if (['Backlog', 'Ready'].includes(c.column)) row.append(button(c.id, 'Edit', () => form(c)));
   if (c.column === 'Backlog') move('Drop', 'drop');
   if (['Building', 'Review'].includes(c.column) && !c.wish) move('Stop', 'back');
+  row.append(button(c.id, 'Details', () => details(c)));
   if (c.column === 'Done') row.append(button(c.id, 'See the change', () => showDiff(c)));
-  const facts = [c.id, c.from && c.from !== 'you' ? `from ${c.from}` : '', c.tries > 1 ? `try ${c.tries}` : '', c.usd ? `$${c.usd.toFixed(2)} of $${c.limit.toFixed(2)}` : '', c.wish ? 'stops when this build is over' : DOING[c.column], c.branch].filter(Boolean);
-  return el('div', { className: `card${['Building', 'Review', 'Landing'].includes(c.column) ? ' busy' : ''}` },
+  const busy = ['Building', 'Review', 'Landing'].includes(c.column);
+  const facts = [c.id, c.from && c.from !== 'you' ? `from ${c.from}` : '', c.tries > 1 ? `try ${c.tries}` : '', c.usd ? `${money(c, busy)}, limit $${c.limit.toFixed(2)}` : '', c.wish ? 'stops when this build is over' : DOING[c.column], c.branch].filter(Boolean);
+  return el('div', { className: `card${busy ? ' busy' : ''}` },
     el('b', { textContent: c.title }), el('p', { className: 'soft', textContent: facts.join(' · ') }),
     c.why && !c.ask ? el('p', { className: 'soft', textContent: c.why }) : null, row.childNodes.length ? row : null);
 }
@@ -204,7 +276,7 @@ function draw() {
   ].filter(Boolean) : []));
   // Drawing again must not take the keyboard away from the button it is on.
   const spot = document.activeElement?.dataset?.spot, left = $('cols').scrollLeft;
-  $('where').textContent = view.project ? `${view.note ? `${view.note} ` : ''}Finished cards go into the branch "${view.branch}" of ${view.project}. It never touches main, and ${view.github ? 'pushes only when you publish' : 'never pushes'}. Spent so far, planning included: $${view.usd.toFixed(2)}${view.total !== undefined ? ` of $${view.total.toFixed(2)}` : ''}.` : '';
+  $('where').textContent = view.project ? `${view.note ? `${view.note} ` : ''}Finished cards go into the branch "${view.branch}" of ${view.project}. It never touches main, and ${view.github ? 'pushes only when you publish' : 'never pushes'}. Planning included: ${money(view, view.running?.length)}${view.total !== undefined ? `, limit $${view.total.toFixed(2)}` : ''}.` : '';
   const planning = view.ideas.filter((i) => i.column === 'Planning');
   $('you').replaceChildren(...[...view.ideas, ...view.cards].filter((x) => x.ask).map(drawAsk), ...(view.suggestions ?? []).map(drawSuggestion), ...planning.map((i) => el('p', { className: 'soft', textContent: `Being planned: ${i.title}` })));
   $('cols').replaceChildren(...COLUMNS.map(([name, rule]) => {
@@ -219,8 +291,17 @@ $('publish').onclick = () => trade('publish');
 $('latest').onclick = () => trade('latest');
 $('idea').onsubmit = async (e) => { e.preventDefault(); const box = e.target.elements.text; if (await act({ do: 'idea', text: box.value })) box.value = ''; };
 const events = new EventSource(`events?t=${T}`);
-events.onmessage = (e) => { view = JSON.parse(e.data); if (view.over) say('The workshop is closed.'); draw(); };
-events.onerror = () => say('The workshop is closed.');
+let drawn = '', lost = false;
+events.onmessage = (e) => {
+  view = JSON.parse(e.data);
+  if (lost) { lost = false; say(''); }
+  if (view.over) say('The workshop is closed.');
+  drawNow();
+  // Signs of life come all the time. The rest is drawn only when it changed, or a click could miss its button.
+  const rest = JSON.stringify({ ...view, running: (view.running ?? []).map((r) => r.id) });
+  if (rest !== drawn) { drawn = rest; draw(); }
+};
+events.onerror = () => { if (!view.over) { lost = true; view.running = []; drawNow(); say('The workshop does not answer. It may be closed: this page tries again by itself.'); } };
 draw();
 </script>
 </body>

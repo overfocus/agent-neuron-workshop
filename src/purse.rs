@@ -17,6 +17,10 @@ fn calls(home: &Path) -> Vec<Value> {
 pub fn spent(home: &Path, who: Option<&str>) -> f64 {
     calls(home).iter().filter(|c| who.is_none_or(|w| s(c, "who") == w)).map(|c| c["usd"].as_f64().or(c["cap"].as_f64()).unwrap_or(0.0)).sum()
 }
+/// The part of that which is only set aside: the caps of calls that have not said what they cost.
+pub fn held(home: &Path, who: Option<&str>) -> f64 {
+    calls(home).iter().filter(|c| who.is_none_or(|w| s(c, "who") == w) && c["usd"].is_null()).filter_map(|c| c["cap"].as_f64()).sum()
+}
 /// What is known of an agent's session: who ran it, and what it had cost.
 pub fn session(home: &Path, id: &str) -> Option<Value> {
     calls(home).into_iter().find(|c| c["session"] == id)
@@ -85,4 +89,8 @@ pub fn settle(home: &Path, id: &str, total: f64, name: &str, resumed: Option<&st
     call["total"] = json!(total);
     call["session"] = json!(name);
     save_json(&file, &call)
+}
+/// What a call cost, once it is settled.
+pub fn cost(home: &Path, id: &str) -> f64 {
+    read_json(&home.join(format!("spent/{id}.json"))).and_then(|c| c["usd"].as_f64()).unwrap_or(0.0)
 }

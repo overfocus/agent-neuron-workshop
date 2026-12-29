@@ -7,7 +7,7 @@ use crate::models;
 use crate::project::project;
 use crate::util::{Res, array, git, kill, now, read_json, s, sleep};
 use crate::watch::{Watch, lost};
-use crate::{http, purse};
+use crate::{http, live, purse};
 use rust_engine::{host, run, trace};
 use serde_json::{Value, json};
 use std::fs;
@@ -234,6 +234,17 @@ impl Workshop {
     }
     pub fn spent(&self, id: Option<&str>) -> f64 {
         purse::spent(&self.home, id)
+    }
+    /// The part of it that is only set aside, for calls that have not said what they cost.
+    pub fn held(&self, id: Option<&str>) -> f64 {
+        purse::held(&self.home, id)
+    }
+    /// What is being done now, and all that was done for a card, or for "plan".
+    pub fn running(&self) -> Vec<Value> {
+        live::running(&self.home)
+    }
+    pub fn history(&self, id: &str) -> Vec<Value> {
+        if id == "plan" || !self.card(id).is_null() { live::history(&self.home, id) } else { Vec::new() }
     }
     pub fn models(&self) -> Value {
         models::models(&self.home).unwrap_or(Value::Null)

@@ -3,6 +3,7 @@
 //!
 //! The task rides from step to step: { id, ask, spec, worktree, branch, route, log, sessions, totals, costUsd, … }.
 use crate::agent::{self, Answer, Ask, CHECK, Shop, WRITE, object};
+use crate::live::Live;
 use crate::lock::{broken, changed_since, delete, edited, head, lock, problem_with, rewrote, uncommitted, untracked};
 use crate::serve::Call;
 use crate::util::{RUN_MS, Res, Stop, array, git, paths, run, s, texts};
@@ -54,7 +55,12 @@ fn judge(shop: &Shop, step: &str, t: &Value, stop: &Stop) -> Res<Answer> {
     let texts = json!({"type": "array", "items": text});
     let (said, tools, effort, schema) = match step {
         "tests" => (include_str!("../prompts/tests.md"), WRITE, "medium", object(json!({"summary": text, "files": texts, "command": texts}))),
-        "build" => (include_str!("../prompts/build.md"), WRITE, "high", object(json!({"summary": text, "files": texts, "delete": texts, "tests": text}))),
+        "build" => (
+            include_str!("../prompts/build.md"),
+            WRITE,
+            "high",
+            object(json!({"summary": text, "files": texts, "delete": texts, "tests": text, "suggestions": {"type": "array", "items": object(json!({"title": text, "text": text}))}})),
+        ),
         _ => (include_str!("../prompts/verify.md"), CHECK, "medium", object(json!({"passed": {"type": "boolean"}, "checks": texts, "setup": text}))),
     };
     // The fields for a person are not for the agent.
@@ -166,7 +172,13 @@ pub fn build(shop: &Shop, call: Call) -> Res<Option<Value>> {
     if !locked {
         return Ok(Some(json!({"payload": t})));
     }
-    let r = run(&dir, &texts(&t["tests"], "command"), RUN_MS, &call.stop)?;
+    let command = texts(&t["tests"], "command");
+    let live = Live::begin(&shop.home, s(&t, "id"), "run-tests", &command.join(" "), None);
+    let r = run(&dir, &command, RUN_MS, &call.stop)?;
+    if !r.ok {
+        live.did("failed", &r.why);
+    }
+    drop(live);
     // What a test run leaves behind is not the next builder's doing.
     t["leftovers"] = json!(untracked(&dir)?);
     if r.ok { Ok(Some(json!({"payload": t}))) } else { failed(t, format!("the locked tests fail: {}", r.why)) }

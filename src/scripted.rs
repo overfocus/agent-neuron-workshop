@@ -163,7 +163,9 @@ fn build(cwd: &Path, t: &Value) -> Res<Value> {
         put(&format!("docs/{id}.md"), &format!("The scripted agents cannot do this, but heard it: {} (build {})\n", findings.join(" "), t["builds"].as_i64().unwrap_or(0) + 1))?;
     }
     commit(cwd, &format!("{}: {}", if findings.is_empty() { "Build" } else { "Mend" }, title(t)))?;
-    Ok(json!({"summary": "scripted build", "files": git(cwd, &["diff", "--name-only", "HEAD~1"])?.lines().collect::<Vec<_>>(), "tests": "left to the factory"}))
+    Ok(
+        json!({"summary": "Scripted: it does what the card says.", "suggestions": if s(t, "ask").contains("new issues") { json!([{"title": "Round to five cents", "text": "For places without small coins."}]) } else { json!([]) }, "files": git(cwd, &["diff", "--name-only", "HEAD~1"])?.lines().collect::<Vec<_>>(), "tests": "left to the factory"}),
+    )
 }
 fn review(prompt: &str) -> Value {
     if prompt.contains("Another reviewer says") {
@@ -207,7 +209,16 @@ pub fn claude(args: &[String]) -> Res<()> {
         "build" => (3500.0, 0.3),
         _ => (1500.0, 0.1),
     };
-    wait(ms);
+    let does = |c: Value| println!("{}", json!({"type": "assistant", "message": {"content": [c]}}));
+    let steps = [
+        json!({"type": "text", "text": "First I look at what is there."}),
+        json!({"type": "tool_use", "name": "Read", "input": {"file_path": cwd.join("src/total.sh")}}),
+        json!({"type": "tool_use", "name": "Bash", "input": {"command": "npm test", "description": "Run the tests"}}),
+    ];
+    for step in &steps {
+        does(step.clone());
+        wait(ms / steps.len() as f64);
+    }
     let v = match job.as_str() {
         "plan" => plan(prompt)?,
         "tests" => tests(&cwd, &task)?,
