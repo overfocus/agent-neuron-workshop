@@ -45,8 +45,12 @@ neuron-workshop close ~/code/my-project
 Without `--limit` you can look, write cards and merge, but no agent that costs money is asked. Finished cards go to a branch called
 `workshop`, for you to merge into `main` yourself. The board and the working copies are kept in `~/.agent-neuron-workshop`.
 
-Your project must be a git repository with at least one commit. Its tests run through `npm`: a project in another language needs a
-`package.json` whose `test` script runs them, such as `"test": "cargo test"`, and tests in files of their own, because those files are locked.
+Your project must be a git repository with at least one commit, with its tests in files of their own, because those files are locked.
+An npm project needs nothing more. In any other language, [say how it is tested](docs/LANGUAGES.md) in a small file, `factory.json`:
+
+```json
+{ "test": "make test", "run": ["make", "clang++"], "locked": ["Makefile"] }
+```
 
 **Prefer the terminal?** [agent-neuron-workshop-tui](https://github.com/overfocus/agent-neuron-workshop-tui) shows the same board there.
 

@@ -6,7 +6,7 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { due, underWay } from './board.mjs';
 import { answer, seat, state as desk } from './desk.mjs';
-import { BUILD_NETWORK, REVIEW_NETWORK, engine, git } from './siblings.mjs';
+import { BUILD_NETWORK, REVIEW_NETWORK, engine, git, project } from './siblings.mjs';
 import { AGENTS, choose as give, models, offers } from './models.mjs';
 import { spent } from './purse.mjs';
 import { createWatch } from './watch.mjs';
@@ -70,6 +70,8 @@ export async function openWorkshop({ repo, home, branch = 'workshop', claude, tr
   mkdirSync(join(home, 'work'), { recursive: true });
   home = resolve(home);
   try { git(repo, 'rev-parse', '--verify', '-q', `refs/heads/${branch}`); } catch { git(repo, 'branch', branch); }
+  // Cards start from this branch, so what counts is how it says the project is tested.
+  try { project(repo, `refs/heads/${branch}`); } catch (e) { throw new Error(`on the branch "${branch}", ${e.message}`); }
 
   // The only `claude` on the networks' PATH is ours, which keeps to the limits and then runs the one that was asked for.
   const agents = join(home, 'agents');

@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import readline from 'node:readline';
 import { createBoard } from './board.mjs';
 import { spent } from './purse.mjs';
-import { change, claude, git, install, lock, problemWith, run, serve } from './siblings.mjs';
+import { change, claude, git, install, lock, problemWith, run, serve, testCommand } from './siblings.mjs';
 
 const W = JSON.parse(process.env.WORKSHOP);
 const object = (properties) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
@@ -40,7 +40,7 @@ function board() {
   }).on('close', () => process.exit(0));
 }
 
-const TEST_FILE = /(^|\/)(tests?|__tests__|specs?|e2e)\/|[._-](test|spec)\.[^/]+$/i;
+const TEST_FILE = /(^|\/)(tests?|__tests__|specs?|e2e)\/|[._-](test|spec)\.[^/]+$|(^|\/)test_[^/]+$/i;
 
 /**
  * Tests that were committed and could not be locked: files left lying about are moved out of the project, and then the
@@ -61,7 +61,7 @@ async function keep({ keep: _, ...task }) {
   // Nobody says any more which files are tests, so only what is plainly one is locked.
   const other = files.filter((f) => !TEST_FILE.test(f));
   if (other.length) throw new Error(`its tests cannot be kept, because it also changed ${other.join(', ')}`);
-  const said = { files, command: ['npm', 'test'] };
+  const said = { files, command: testCommand(worktree, before) ?? ['npm', 'test'] };
   const problem = await problemWith(worktree, before, said);
   if (problem) throw new Error(`its tests cannot be kept: ${problem}`);
   return { ...task, tests: lock(worktree, before, said), leftovers: [], log: [...task.log.filter((l) => !l.startsWith('stopped: ')), `tests: kept from a try that stopped: ${files.join(', ')}`] };
@@ -147,7 +147,7 @@ ${JSON.stringify({ idea, answers }, null, 2)}
       if (failed) return clash(`It no longer fits the project branch: ${git(dir, 'diff', '--name-only', '--diff-filter=U') || 'the merge failed'}.`);
       const unready = await install(dir);
       if (unready) return clash(`The merged code could not be tested: ${unready}`);
-      const all = tried(() => JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).scripts?.test) && ['npm', 'test'];
+      const all = testCommand(dir);
       for (const command of [tests?.command, all].filter(Boolean)) {
         const r = await run(dir, command);
         if (!r.ok) return clash(`The tests fail on the merged code: ${r.why}`);
