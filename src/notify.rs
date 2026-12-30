@@ -1,6 +1,6 @@
 //! A notification of macOS when something begins to wait for you, so that the page need not be in sight.
 use crate::util::{head, s};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::process::{Command, Stdio};
 
@@ -16,9 +16,12 @@ impl Notices {
                 "Approve" => "Ready for your yes",
                 "Stuck" => "Stuck, and needs you",
                 "Asking" => "Has a question for you",
+                // Once: it may go back to the backlog later.
+                "Backlog" if it["ci"].is_string() => "Checks failed on GitHub",
                 _ => continue,
             };
-            if self.0.insert(format!("{}#{}", s(it, "id"), it["turn"])) {
+            let turn = if what.starts_with("Checks") { json!("ci") } else { it["turn"].clone() };
+            if self.0.insert(format!("{}#{turn}", s(it, "id"))) {
                 out.push((what.to_string(), format!("{} ({})", head(s(it, "title"), 120), s(it, "id"))));
             }
         }

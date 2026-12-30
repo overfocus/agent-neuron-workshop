@@ -136,6 +136,11 @@ impl Board {
         if issue.is_some() && all(&self.state, "cards").any(|c| c["issue"].as_i64() == issue) {
             return None;
         }
+        // So are the checks that failed on one commit.
+        let ci = c["ci"].as_str().filter(|x| !x.is_empty());
+        if ci.is_some() && all(&self.state, "cards").any(|c| c["ci"].as_str() == ci) {
+            return None;
+        }
         let id = self.next_id('c');
         let title = line(&text(&c["title"]), 120);
         let mut card = json!({
@@ -144,6 +149,9 @@ impl Board {
         });
         if let Some(n) = issue {
             card["issue"] = json!(n);
+        }
+        if let Some(commit) = ci {
+            card["ci"] = json!(commit);
         }
         self.state["cards"][&id] = card;
         Some(id)
@@ -608,7 +616,8 @@ impl Board {
             return self.plan(&id);
         }
         if is(&p["add"]) {
-            let from = p["add"]["issue"].as_i64().filter(|n| *n > 0).map_or("you".into(), |n| format!("#{n}"));
+            let by = if is(&p["add"]["ci"]) { "the checks on GitHub" } else { "you" };
+            let from = p["add"]["issue"].as_i64().filter(|n| *n > 0).map_or(by.into(), |n| format!("#{n}"));
             self.add(&p["add"], &from);
             return None;
         }

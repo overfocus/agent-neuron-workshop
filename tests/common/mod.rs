@@ -128,9 +128,10 @@ case "$1 $2" in
   'label create') [ ! -e "$d/label" ] || { echo 'label with name "workshop" already exists' >&2; exit 1; }; : > "$d/label" ;;
   'repo create') git remote add origin "git@github.com:you/$3.git" && git push -q -u origin HEAD && echo "https://github.com/you/$3" ;;
   'api graphql') printf '{"data":{"viewer":{"login":"you"},"repository":{"found":{"pageInfo":{"hasNextPage":false},"nodes":%s}}}}' "$(cat "$d/issues")" ;;
-  'pr list') if [ -e "$d/pr" ]; then echo '[{"number":12,"url":"https://github.com/example/bill/pull/12","isCrossRepository":false}]'; else echo '[]'; fi ;;
+  'pr list') if [ -e "$d/pr" ]; then echo '[{"number":12,"url":"https://github.com/example/bill/pull/12","isCrossRepository":false,"headRefOid":"'"$(git -C "$d/bare.git" rev-parse workshop)"'","statusCheckRollup":'"$(cat "$d/checks" 2>/dev/null || echo '[]')"'}]'; else echo '[]'; fi ;;
   'pr create') : > "$d/pr"; echo https://github.com/example/bill/pull/12 ;;
   'pr edit') ;;
+  'run view') cat "$d/log" ;;
   'issue create') sleep 0.3; echo https://github.com/example/bill/issues/13 ;;
   *) exit 1 ;;
 esac

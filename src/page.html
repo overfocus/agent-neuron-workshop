@@ -283,6 +283,12 @@ function drawWho() {
     if (box !== document.activeElement) box.value = who;
   }
 }
+const CHECKS = ({ state, failed, ours }) => ({
+  running: 'The checks on the pull request are running.',
+  passed: 'The checks on the pull request passed.',
+  stopped: 'A check on the pull request was stopped, or waits for someone on GitHub.',
+  failed: `Failed on the pull request: ${failed.join(', ')}. ${ours ? 'It comes in as a card, once. Publish again when that is merged.' : 'Someone else pushed to its branch, so no card was made.'}`,
+})[state];
 function draw() {
   drawWho();
   const g = view.github;
@@ -291,6 +297,7 @@ function draw() {
   $('github').replaceChildren(...(!g && view.project ? [el('p', { className: 'soft', textContent: 'To take in GitHub issues and publish, close it and run: neuron-workshop start <project folder>' })] : g ? [
     el('p', { className: 'soft' }, `Issues of ${g.slug} with your label "${g.label}" come in as cards. `, g.pr ? el('a', { href: g.pr, target: '_blank', rel: 'noreferrer', textContent: 'The pull request' }) : null),
     g.behind ? el('p', { textContent: `GitHub's "${g.base}" has ${g.behind} commit${g.behind === 1 ? '' : 's'} that new cards would not start from. Bring in the latest first.` }) : null,
+    g.checks ? el('p', { className: g.checks.state === 'failed' ? '' : 'soft', textContent: CHECKS(g.checks) }) : null,
     ...g.notes.map((n) => el('p', { className: 'soft', textContent: n })),
   ].filter(Boolean) : []));
   // Drawing again must not take the keyboard away from the button it is on.
