@@ -8,7 +8,7 @@ use workshop::agent::{READ, WRITE, refusal};
 use workshop::github::{card_of, checks_of, log_end, slug_of};
 use workshop::lock::{broken, install, lock, problem_with};
 use workshop::models::{agent, choose, models, offers};
-use workshop::project::{project, test_command, tools_in};
+use workshop::project::{page, project, test_command, tools_in};
 use workshop::purse::{Want, settle, spent, take};
 use workshop::scripted::repo_with;
 use workshop::serve::Call;
@@ -401,4 +401,31 @@ fn checks_are_told_apart_and_a_log_keeps_its_end() {
     assert_eq!(log_end(log, 100), "one\ntwo\tand a tab\nplain");
     assert_eq!((log_end(log, 8), log_end(log, 3)), ("plain".into(), "ain".into()));
     assert_eq!(log_end("", 100), "");
+}
+
+#[test]
+fn factory_json_may_say_how_the_app_is_started_and_which_pages_count() {
+    let of = |text: &str| {
+        let d = repo(&[("factory.json", text), ("package.json", r#"{"scripts":{"test":"x"}}"#)]);
+        page(&d.0, "HEAD").map(|p| (p, project(&d.0, "HEAD").unwrap(), test_command(&d.0, "HEAD").unwrap().unwrap().join(" ")))
+    };
+    // Only that: the rest stays as npm has it.
+    let (p, own, test) = of(r#"{"page": {"start": "npm run dev", "url": "http://localhost:4100/"}}"#).unwrap();
+    let p = p.unwrap();
+    assert_eq!((p.start.join(" "), p.url.as_str(), p.port, p.look, own, test.as_str()), ("npm run dev".into(), "http://localhost:4100", 4100, vec!["/".to_string()], None, "npm test"));
+    let (p, own, test) = of(r#"{"test": "make test", "page": {"start": "make serve", "url": "http://127.0.0.1:80", "look": ["/a?b=1", "/c"]}}"#).unwrap();
+    assert_eq!((p.unwrap().look.len(), own.is_some(), test.as_str()), (2, true, "make test"));
+    assert_eq!(of(OWN).unwrap().0, None);
+    for (bad, why) in [
+        (r#"{"page": "x"}"#, "must be an object"),
+        (r#"{"page": {"start": "a", "url": "https://example.com"}}"#, "an address on this computer"),
+        (r#"{"page": {"start": "a", "url": "http://localhost:4100.example.com"}}"#, "an address on this computer"),
+        (r#"{"page": {"start": "a", "url": "http://localhost:0"}}"#, "an address on this computer"),
+        (r#"{"page": {"start": "a; b", "url": "http://localhost:1"}}"#, "plain words"),
+        (r#"{"page": {"start": "a", "url": "http://localhost:1", "look": []}}"#, "one to 6 paths"),
+        (r#"{"page": {"start": "a", "url": "http://localhost:1", "look": ["@example.com"]}}"#, "begin with /"),
+        (r#"{"page": {"start": "a", "url": "http://localhost:1", "click": 1}}"#, "not known in `page`: click"),
+    ] {
+        has(&of(bad).unwrap_err(), why);
+    }
 }

@@ -249,7 +249,7 @@ pub fn sorted(call: Call) -> Res<Option<Value>> {
 
 fn question(shop: &Shop, prompt: String, schema: Value, stop: &Stop) -> Res<Answer> {
     let empty = Empty::new()?;
-    agent::ask(shop, &Ask { job: "review", prompt, schema, system: Some(SYSTEM), tools: &[], effort: "", stall_ms: 580_000, cwd: empty.path().into(), resume: None }, stop)
+    agent::ask(shop, &Ask { job: "review", prompt, schema, also: None, system: Some(SYSTEM), tools: &[], effort: "", stall_ms: 580_000, cwd: empty.path().into(), resume: None }, stop)
 }
 fn about(change: &Value) -> String {
     format!("The author says the change is: {}. That is a claim, not a fact.", change["title"])

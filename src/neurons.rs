@@ -81,7 +81,7 @@ fn plan(shop: &Shop, call: Call) -> Res<Option<Value>> {
     } else {
         git(&shop.repo, &["worktree", "add", "-q", "--detach", &text(&dir), &shop.branch])?;
     }
-    let j = agent::ask(shop, &Ask { job: "plan", prompt, schema, system: None, tools: READ, effort: "medium", stall_ms: 300_000, cwd: dir, resume: None }, &call.stop)?.value;
+    let j = agent::ask(shop, &Ask { job: "plan", prompt, schema, also: None, system: None, tools: READ, effort: "medium", stall_ms: 300_000, cwd: dir, resume: None }, &call.stop)?.value;
     Ok(Some(json!({"payload": {"card": p["card"], "question": j["question"], "options": j["options"], "cards": j["cards"], "suggestions": j["suggestions"]}})))
 }
 

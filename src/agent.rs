@@ -90,6 +90,8 @@ pub struct Ask<'a> {
     pub effort: &'a str,
     pub stall_ms: u64,
     pub cwd: PathBuf,
+    /// A folder outside `cwd` that it may read too: the pictures of a page.
+    pub also: Option<PathBuf>,
     /// A session to go on from, as a fork, and what it had cost.
     pub resume: Option<(String, f64)>,
 }
@@ -352,6 +354,9 @@ fn code(shop: &Shop, a: &Ask, mind: &Agent, prompt: &str, cap: f64, session: Vec
             c.args(read_only());
         }
         c.args(session);
+        if let Some(also) = &a.also {
+            c.arg("--add-dir").arg(also);
+        }
         if a.tools == WRITE {
             c.args(["--append-system-prompt", RULE]);
         }

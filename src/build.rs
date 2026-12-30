@@ -5,6 +5,8 @@
 use crate::agent::{self, Answer, Ask, CHECK, Shop, WRITE, object};
 use crate::live::Live;
 use crate::lock::{broken, changed_since, delete, edited, head, lock, problem_with, rewrote, uncommitted, untracked};
+use crate::look::{self, Looked};
+use crate::project::page;
 use crate::serve::Call;
 use crate::util::{RUN_MS, Res, Stop, array, git, paths, run, s, texts};
 use serde_json::{Value, json};
@@ -68,7 +70,8 @@ fn judge(shop: &Shop, step: &str, t: &Value, stop: &Stop) -> Res<Answer> {
     let prompt = format!("{}\n\n{}\n\nThe task, as it reaches you:\n\n{shown}\n", include_str!("../prompts/_factory.md").trim(), said.trim());
     // Tests and build go on from their own last try; the check starts fresh on purpose.
     let resume = t["sessions"][step].as_str().filter(|_| step != "verify").map(|id| (id.to_string(), t["totals"][id].as_f64().unwrap_or(0.0)));
-    agent::ask(shop, &Ask { job: step, prompt, schema, system: None, tools, effort, stall_ms: STALL_MS, cwd: folder(t), resume }, stop)
+    let also = (step == "verify" && t["look"].is_object()).then(|| look::folder(&shop.home, s(t, "id")));
+    agent::ask(shop, &Ask { job: step, prompt, schema, system: None, tools, effort, stall_ms: STALL_MS, cwd: folder(t), also, resume }, stop)
 }
 fn folder(t: &Value) -> PathBuf {
     s(t, "worktree").into()
@@ -123,10 +126,10 @@ pub fn build(shop: &Shop, call: Call) -> Res<Option<Value>> {
     }
     // Only the check is asked again: the code is there.
     if call.payload["recheck"] == true {
-        return Ok(Some(json!({"payload": without(&call.payload, &["recheck", "verified"])})));
+        return Ok(Some(json!({"payload": without(&call.payload, &["recheck", "verified", "look"])})));
     }
     // What failed the last build is shown to this one, and is not a verdict on it.
-    let mut t = without(&call.payload, &["verified"]);
+    let mut t = without(&call.payload, &["verified", "look"]);
     let mut shown = t.clone();
     if call.payload["verified"]["passed"] == false {
         shown["verified"] = call.payload["verified"].clone();
@@ -194,10 +197,27 @@ pub fn verify(shop: &Shop, call: Call) -> Res<Option<Value>> {
     if t["stopped"] == true || t["verified"].is_object() {
         return Ok(Some(json!({"payload": t})));
     }
+    let dir = folder(&t);
+    if let Some(page) = page(&dir, "HEAD")? {
+        match look::look(&shop.home, s(&t, "id"), &dir, s(&t, "commit"), &page, &call.stop)? {
+            Looked::Seen(seen) => t["look"] = seen,
+            Looked::Broken(why) => {
+                on(&mut t, "look");
+                t["verified"] = json!({"passed": false, "checks": [why]});
+                t["leftovers"] = json!(untracked(&dir)?);
+                return Ok(Some(json!({"payload": t})));
+            }
+            Looked::Setup(why) => {
+                on(&mut t, "look");
+                t["leftovers"] = json!(untracked(&dir)?);
+                return stopped(t, format!("{}: {why}", crate::board::UNCHECKED));
+            }
+        }
+        on(&mut t, "look");
+    }
     let j = judge(shop, "verify", &t, &call.stop)?;
     on(&mut t, "verify");
     spent(&mut t, "verify", &j);
-    let dir = folder(&t);
     let setup = s(&j.value, "setup").to_string();
     // Its tools can write. If it did, its verdict is about something else than the commit.
     let moved = if head(&dir)? == s(&t, "commit") { edited(&dir)? } else { vec!["the commit".into()] };

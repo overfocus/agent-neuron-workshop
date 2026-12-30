@@ -28,6 +28,7 @@
   .ask.stuck { border-color: var(--warn); }
   .ask.idea { border: 1px solid var(--line); }
   .built { background: var(--bg); border-radius: 8px; padding: 8px 12px; margin: 8px 0; font-size: 14px; max-height: 40vh; overflow: auto; } .built p { white-space: pre-wrap; }
+  .looks { display: flex; gap: 12px; overflow-x: auto; margin: 8px 0; } .looks figure { margin: 0; flex: 0 0 auto; max-width: 260px; font-size: 13px; } .looks img { display: block; height: 200px; width: 100%; object-fit: cover; object-position: top; border: 1px solid var(--line); border-radius: 6px; } .looks .bad { color: var(--warn); }
   .ask ul { margin: 6px 0; padding-left: 18px; font-size: 14px; }
   .row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   #cols { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(180px, 1fr); gap: 8px; overflow-x: auto; padding: 14px 20px 20px; }
@@ -133,7 +134,7 @@ async function trade(what) {
   $('out').onclose = async () => { if ($('out').returnValue === 'go') await act({ do: what, commit: p.commit }, out ? 'Publishing…' : 'Testing it together with your cards…'); };
   $('out').showModal();
 }
-const STEPS = [['setup', 'Set up'], ['tests', 'Write tests'], ['build', 'Write code'], ['run-tests', 'Run the tests'], ['verify', 'Check'], ['review', 'Review'], ['you', 'Your yes']];
+const STEPS = [['setup', 'Set up'], ['tests', 'Write tests'], ['build', 'Write code'], ['run-tests', 'Run the tests'], ['look', 'Look at the pages'], ['verify', 'Check'], ['review', 'Review'], ['you', 'Your yes']];
 const NAMES = { ...Object.fromEntries(STEPS), plan: 'Plan', merge: 'Merge and test' };
 const span = (ms) => { const n = Math.max(0, Math.round(ms / 1000)); return n < 60 ? `${n} s` : `${Math.floor(n / 60)} min ${n % 60} s`; };
 /** What was spent for sure, and what is only set aside for a call that has not said yet. */
@@ -221,6 +222,13 @@ function form(c, i) {
   $('form').showModal();
 }
 
+/** What the pages look like. A picture opens whole in a tab of its own. */
+const drawLooks = (it) => (it.looks?.length ? el('div', { className: 'looks' }, ...it.looks.map((l, n) => {
+  const src = `look?t=${T}&id=${it.id}&n=${n}&at=${it.lookAt}`;
+  return el('figure', {}, el('a', { href: src, target: '_blank', rel: 'noreferrer' }, el('img', { src, alt: `The page ${l.title}` })), el('figcaption', {}, l.title,
+    l.notes?.length ? el('div', { className: 'bad', textContent: l.notes.join(', ') }) : null,
+    l.errors?.length ? el('div', { className: 'bad', title: l.errors.join('\n'), textContent: `${l.errors.length} error${l.errors.length === 1 ? '' : 's'}: ${l.errors[0].slice(0, 120)}` }) : null));
+})) : null);
 function drawAsk(it) {
   const { why, notes, buttons } = it.ask;
   const row = el('div', { className: 'row' }, ...buttons.map(([id, label], n) => button(it.id, label, () => act({ do: 'choose', id: it.id, option: id }), n === 0 && it.column !== 'Asking' ? 'go' : '')));
@@ -229,7 +237,7 @@ function drawAsk(it) {
   if (it.redo) row.append(button(it.id, 'Send it back, and say why', () => sendBack(it)));
   return el('div', { className: `ask${it.column === 'Stuck' ? ' stuck' : ''}` }, el('b', { textContent: it.title }), el('span', { className: 'soft', textContent: `  ${it.id}` }), el('p', { textContent: why }),
     it.built && it.column === 'Approve' ? el('div', { className: 'built' }, el('b', { textContent: `What the builder says it did${it.files?.length ? ` (${it.files.length} file${it.files.length === 1 ? '' : 's'})` : ''}` }), el('p', { textContent: it.built.replaceAll('**', '') })) : null,
-    notes?.length ? el('ul', {}, ...notes.map((n) => el('li', { textContent: n }))) : null, row);
+    drawLooks(it), notes?.length ? el('ul', {}, ...notes.map((n) => el('li', { textContent: n }))) : null, row);
 }
 /** Shows the issue as it would be, and where, before it is posted. */
 function post(i) {
