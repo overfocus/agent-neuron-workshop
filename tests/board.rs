@@ -362,4 +362,9 @@ fn a_person_is_told_once_of_each_question() {
     assert!(told.fresh(&state).is_empty());
     state["cards"]["c1"]["turn"] = json!(4);
     assert_eq!(told.fresh(&state).len(), 1);
+    // Of checks that failed, once, also when the card goes back to the backlog.
+    state["cards"]["c3"] = json!({"id": "c3", "title": "Three", "column": "Backlog", "turn": 0, "ci": "abc"});
+    assert_eq!(told.fresh(&state), [line("Checks failed on GitHub", "Three (c3)")]);
+    state["cards"]["c3"]["turn"] = json!(2);
+    assert!(told.fresh(&state).is_empty());
 }

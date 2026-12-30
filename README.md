@@ -74,6 +74,8 @@ neuron-workshop open ~/code/my-project --limit 3 --github --page
   else set is left out, and so is an issue that was edited after you labelled it. The page says so.
 - **You publish.** The button shows what would go out. Then it pushes the `workshop` branch and opens a pull request that closes the
   issues, or brings the open one up to date. You merge it on GitHub, with a merge commit and not a squash.
+- **It watches the checks.** The page says how the checks on the pull request stand. Once they are all over and some failed, that comes in
+  as a card, with the end of what they printed. You read it and start it, and publish again once it is merged. There is one such card at a time.
 - **Bring in the latest.** The page says when GitHub has work that new cards would not start from. The button shows it, tests it
   together with your cards, and only then puts it into the `workshop` branch. Your own files are left alone.
 

@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Mutex;
 use workshop::agent::{READ, WRITE, refusal};
-use workshop::github::{card_of, slug_of};
+use workshop::github::{card_of, checks_of, log_end, slug_of};
 use workshop::lock::{broken, install, lock, problem_with};
 use workshop::models::{agent, choose, models, offers};
 use workshop::project::{project, test_command, tools_in};
@@ -382,4 +382,23 @@ fn every_agent_stalls_before_its_neuron_times_out() {
             assert!(stall + 10_000 < n["timeout"].as_u64().unwrap_or(30_000), "{}", n["id"]);
         }
     }
+}
+
+#[test]
+fn checks_are_told_apart_and_a_log_keeps_its_end() {
+    let run = |name: &str, status: &str, how: &str| json!({"name": name, "status": status, "conclusion": how, "detailsUrl": "u"});
+    let other = |name: &str, state: &str| json!({"context": name, "state": state, "targetUrl": "t"});
+    let of = |all: Value| checks_of(&json!({"statusCheckRollup": all})).map(|(state, failed)| (state, failed.iter().map(|f| s(f, "name").to_string()).collect::<Vec<_>>().join(",")));
+    let is = |state: &'static str, failed: &str| Some((state, failed.to_string()));
+    assert_eq!(of(json!([])), None);
+    assert_eq!(of(json!([run("a", "COMPLETED", "SUCCESS"), run("b", "COMPLETED", "SKIPPED"), run("c", "COMPLETED", "NEUTRAL"), other("d", "SUCCESS")])), is("passed", ""));
+    assert_eq!(of(json!([run("a", "COMPLETED", "FAILURE"), run("b", "QUEUED", "")])), is("running", "a"));
+    assert_eq!(of(json!([run("a", "COMPLETED", "FAILURE"), other("d", "PENDING")])), is("running", "a"));
+    assert_eq!(of(json!([run("a", "COMPLETED", "TIMED_OUT"), run("a", "COMPLETED", "FAILURE"), other("d", "ERROR")])), is("failed", "a,d"));
+    assert_eq!(of(json!([run("a", "COMPLETED", "CANCELLED"), run("b", "COMPLETED", "SUCCESS")])), is("stopped", ""));
+
+    let log = "test\tRun\t\u{feff}2026-12-30T10:00:00.12Z \u{1b}[31mone\u{1b}[0m\ntest\tRun\t2026-12-30T10:00:01Z two\tand a tab\ntest\tRun\t2026-12-30T10:00:02Z\nplain";
+    assert_eq!(log_end(log, 100), "one\ntwo\tand a tab\nplain");
+    assert_eq!((log_end(log, 8), log_end(log, 3)), ("plain".into(), "ain".into()));
+    assert_eq!(log_end("", 100), "");
 }

@@ -144,11 +144,38 @@ fn an_issue_becomes_a_card_is_built_and_goes_out_as_a_pull_request_that_closes_i
     publish(&p["commit"]); // the pull request is there: it is brought up to date
     assert_eq!((t.hub.asked("pr create").len(), t.hub.asked("pr edit").len()), (1, 1));
 
+    // The checks run there. What failed is one card, once all of them are over, and it is not started by itself.
+    let check = |name: &str, status: &str, how: &str| json!({"__typename": "CheckRun", "name": name, "status": status, "conclusion": how, "detailsUrl": "https://github.com/example/bill/actions/runs/3/job/44"});
+    let says = |all: Value| {
+        t.hub.put("checks", &all.to_string());
+        hub.look();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        (hub.view()["checks"]["state"].clone(), w.cards().len())
+    };
+    let before = w.cards().len();
+    t.hub.put("log", "test\tRun tests\t2026-12-30T10:00:00.1Z \u{1b}[31mBen owes 3.33, and not 3.34\u{1b}[0m\n");
+    assert_eq!(says(json!([check("lint", "COMPLETED", "SUCCESS")])), (json!("passed"), before));
+    assert_eq!(says(json!([check("test", "COMPLETED", "FAILURE"), check("lint", "IN_PROGRESS", "")])), (json!("running"), before));
+    assert_eq!(says(json!([check("test", "COMPLETED", "FAILURE"), check("lint", "COMPLETED", "SUCCESS")])), (json!("failed"), before + 1));
+    hub.look(); // again: it is not doubled
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert_eq!(w.cards().len(), before + 1);
+    let mend = w.cards().last().unwrap().clone();
+    assert_eq!((&mend["column"], &mend["from"], &mend["ci"]), (&json!("Backlog"), &json!("the checks on GitHub"), &p["commit"]));
+    has(s(&mend, "title"), "test");
+    has(s(&mend, "text"), "test:\nBen owes 3.33, and not 3.34");
+    assert_eq!(flag(&t.hub.asked("run view")[0], "--job"), "44");
+
     // Somebody else pushed to the branch meanwhile: that is not overwritten.
     let other = t.hub.there("-c user.name=x -c user.email=x@example.com commit-tree main^{tree} -m theirs").unwrap();
     t.hub.there(&format!("update-ref refs/heads/workshop {other}")).unwrap();
     assert_eq!(publish(&p["commit"])["ok"], false);
     assert_eq!(t.hub.there("rev-parse workshop").unwrap(), other);
+    // Nor are its checks ours to mend, also when no other such card is open.
+    w.go(s(&mend, "id"), "drop");
+    until(5000, || (w.card(s(&mend, "id"))["column"] == "Dropped").then_some(())).unwrap();
+    assert_eq!(says(json!([check("test", "COMPLETED", "FAILURE")])), (json!("failed"), before + 1));
+    assert_eq!(hub.view()["checks"]["ours"], false);
 }
 #[test]
 fn an_issue_that_was_split_is_closed_by_its_last_card_and_a_suggestion_is_posted_once_on_a_press() {
