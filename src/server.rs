@@ -140,7 +140,7 @@ impl Page {
                 let held = w.held(c["id"].as_str());
                 tidy(json!({
                     "id": c["id"], "title": c["title"], "text": c["text"], "checks": c["checks"], "priority": c["priority"], "column": c["column"], "why": if waits.is_some() { json!(waits) } else { c["why"].clone() }, "waits": waits, "tries": c["tries"], "since": c["since"],
-                    "usd": (w.spent(c["id"].as_str()) - held).max(0.0), "held": held, "limit": c["limit"], "from": c["from"], "issue": c["issue"], "into": c["into"], "sentBack": c["sentBack"], "built": task["built"]["summary"], "files": task["built"]["files"], "of": c["of"], "wish": c["wish"], "branch": if done { json!(w.branch) } else { task["branch"].clone() },
+                    "usd": (w.spent(c["id"].as_str()) - held).max(0.0), "held": held, "limit": c["limit"], "from": c["from"], "issue": c["issue"], "into": c["into"], "sentBack": c["sentBack"], "looks": crate::look::for_page(&task["look"]), "lookAt": task["look"]["commit"], "built": task["built"]["summary"], "files": task["built"]["files"], "of": c["of"], "wish": c["wish"], "branch": if done { json!(w.branch) } else { task["branch"].clone() },
                     "changed": c["commit"].is_string() || task["commit"].is_string(), "redo": asks && task.is_object() && (task["stopped"] != true || crate::board::Board::unchecked(task)), "ask": if asks { &c["asking"] } else { &Value::Null },
                 }))
             })
@@ -263,6 +263,16 @@ impl Page {
                 json("200 OK", v)
             }
             ("GET", "/activity") => json("200 OK", json!({"ok": true, "did": self.w.history(asked("id"))})),
+            ("GET", "/look") => {
+                // The card is one of ours and the picture has a number, so neither can name another file.
+                let card = self.w.card(asked("id"));
+                let file = asked("n").parse::<usize>().ok().filter(|n| card["task"]["look"]["pages"][n].is_object());
+                let file = file.map(|n| crate::look::folder(&self.w.home, s(&card, "id")).join(format!("{n}.png")));
+                let Some(bytes) = file.and_then(|f| std::fs::read(f).ok()) else { return out.write_all(json("404 Not Found", no("there is no such picture")).as_bytes()).map_err(e) };
+                let more = format!("Content-Type: image/png\r\nContent-Length: {}\r\nCache-Control: private, max-age=3600\r\nX-Content-Type-Options: nosniff\r\n", bytes.len());
+                out.write_all(head("200 OK", &more).as_bytes()).map_err(e)?;
+                return out.write_all(&bytes).map_err(e);
+            }
             ("GET", "/diff") => {
                 let text = self.w.diff(asked("id")).unwrap_or_else(|e| e);
                 format!("{}{text}", head("200 OK", "Content-Type: text/plain; charset=utf-8\r\nX-Content-Type-Options: nosniff\r\n"))
@@ -271,7 +281,7 @@ impl Page {
                 "{}{}",
                 head(
                     "200 OK",
-                    "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'\r\n"
+                    "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'\r\n"
                 ),
                 include_str!("page.html")
             ),

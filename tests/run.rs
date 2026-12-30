@@ -5,7 +5,7 @@ use common::*;
 use serde_json::{Value, json};
 use std::process::Command;
 use workshop::http;
-use workshop::scripted::{repo_with, until};
+use workshop::scripted::{repo_with, scripted, until};
 use workshop::server::Page;
 use workshop::util::{git, s};
 use workshop::workshop::{Options, Workshop};
@@ -316,4 +316,31 @@ fn a_card_whose_reviewer_is_cut_off_goes_back_and_nothing_goes_on_running() {
     o.gets(&id, "Backlog");
     std::thread::sleep(std::time::Duration::from_millis(900));
     assert_eq!(o.w.card(&id)["column"], "Backlog");
+}
+
+#[test]
+fn what_the_pages_look_like_is_shown_where_you_say_yes() {
+    let dir = Dir::new();
+    let (repo, claude) = scripted(&dir.0, 0.01).unwrap();
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let mut own: Value = serde_json::from_str(&std::fs::read_to_string(repo.join("factory.json")).unwrap()).unwrap();
+    own["page"] = json!({"start": format!("python3 -m http.server {port}"), "url": format!("http://127.0.0.1:{port}"), "look": ["/", "/none"]});
+    commit(&repo, &[("factory.json", &own.to_string())], "say how the app is started");
+    let o = Open::on(dir, repo, claude, |_, _| {});
+    let page = workshop::server::Page::serve(o.w.clone(), "").unwrap();
+    let id = o.start("Say what each person owes");
+    o.gets(&id, "Approve");
+    let view = workshop::server::ask(&page.url, "GET", "/view", None).unwrap();
+    let looks = view["cards"][0]["looks"].as_array().unwrap().clone();
+    assert_eq!((looks.len(), s(&looks[0], "title"), &looks[3]["notes"]), (4, "/ on a phone", &json!(["answered 404"])));
+    let (at, token) = page.url.split_once("/?t=").unwrap();
+    let get = |query: &str| std::process::Command::new("curl").args(["-s", "-i", &format!("{at}/look?t={query}")]).output().unwrap().stdout;
+    let got = get(&format!("{token}&id={id}&n=1"));
+    let body = got.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+    assert_eq!(got[body..], std::fs::read(o.home.join(format!("looks/{id}/1.png"))).unwrap());
+    for bad in [format!("{token}&id={id}&n=4"), format!("{token}&id=../{id}&n=1"), format!("{token}&id={id}&n=../1")] {
+        has(&String::from_utf8_lossy(&get(&bad)), "404 Not Found");
+    }
+    has(&String::from_utf8_lossy(&get(&format!("wrong&id={id}&n=1"))), "403 Forbidden");
+    page.close();
 }

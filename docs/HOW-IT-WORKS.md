@@ -4,7 +4,7 @@
 |---|---|
 | **Plan** | Reads the project and makes at most eight small cards, each with its own checks. It may ask you a question first, and suggest what to do later if you ask for that |
 | **Board** | Keeps the cards in a file, starts the most urgent one that you made ready, and decides every next step |
-| **Build** | A network inside this one. One agent writes the tests and they are locked, another writes the code, a third checks it |
+| **Build** | A network inside this one. One agent writes the tests and they are locked, another writes the code, a third checks it, with pictures of the pages if the project says how its app starts |
 | **Review** | A network inside this one. Each risky part of the change gets a question of its own |
 | **Approve** | You see the change and what was found. Merge it, send it back in your own words, or drop it |
 | **Land** | Merges it in a folder of its own, runs the tests on the merged code, and only then moves the project branch |

@@ -85,6 +85,11 @@ An issue comes in once: what is changed or commented there later does not reach 
 **Prefer the terminal?** `neuron-workshop watch ~/code/my-project` shows the same board there, with keys. Publishing and bringing in
 the latest have no keys yet: use `neuron-workshop publish` and `latest`. Planning a card and the suggestions are only on the page.
 
+## See what it looks like
+
+Tell the workshop how your app starts, and it opens your pages after each build, as wide as a phone and as a desktop. The agent that checks the change reads the pictures and the
+errors on the page, and you see them before you say yes. [How to set it up](docs/LANGUAGES.md#let-it-look-at-your-pages).
+
 ## Pick your own team
 
 Planning, tests, code, checks and reviews can each go to a different model, and you can swap one while it works:
@@ -121,6 +126,7 @@ So work that is sent back, or runs out of money, has only been seen with scripts
 - **Folders of failed and dropped cards stay,** as branches in your repo and folders in the workshop's, until you remove them.
 - **Only Claude has built a real card.** Swapping is tested with made-up agents, and with Claude Code pointed at a made-up
   server. A small local model may well fail at the longer jobs.
+- **It looks at pages and doesn't use them.** Say how your app starts, and it takes pictures of the pages for the check and for you. It clicks and types nothing.
 - **The agents are not in a sandbox.** They are held to a list of tools, as in the factory.
 - The page opens on this computer only.
 

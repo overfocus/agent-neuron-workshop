@@ -8,6 +8,7 @@ use std::sync::Once;
 use std::time::{Duration, Instant};
 use workshop::agent::{Answer, Ask, READ, Shop, WRITE, ask};
 use workshop::build::{build, tests, verify};
+use workshop::look::base64;
 use workshop::purse::spent;
 use workshop::scripted::repo_with;
 use workshop::serve::Call;
@@ -108,7 +109,11 @@ impl W {
         self.calls().iter().map(|c| value(c, "-p")).filter(|p| p.contains(&format!("## Your stage: {job}"))).collect()
     }
     fn ask(&self, stall_ms: u64) -> Result<Answer, String> {
-        ask(&self.shop, &Ask { job: "build", prompt: "the task".into(), schema: json!({}), system: None, tools: READ, effort: "low", stall_ms, cwd: self.d.at("repo"), resume: None }, &Stop::default())
+        ask(
+            &self.shop,
+            &Ask { job: "build", prompt: "the task".into(), schema: json!({}), also: None, system: None, tools: READ, effort: "low", stall_ms, cwd: self.d.at("repo"), resume: None },
+            &Stop::default(),
+        )
     }
 }
 fn value(args: &[String], flag: &str) -> String {
@@ -397,11 +402,107 @@ fn a_step_that_only_reads_is_held_to_it_and_a_free_agent_needs_no_money_and_no_s
     let theirs = value(c, "--session-id");
     let a = ask(
         &shop,
-        &Ask { job: "build", prompt: "the task".into(), schema: json!({}), system: None, tools: WRITE, effort: "low", stall_ms: 5000, cwd: w.d.at("repo"), resume: Some((theirs, 1.0)) },
+        &Ask { job: "build", prompt: "the task".into(), schema: json!({}), also: None, system: None, tools: WRITE, effort: "low", stall_ms: 5000, cwd: w.d.at("repo"), resume: Some((theirs, 1.0)) },
         &Stop::default(),
     )
     .unwrap();
     assert_eq!((a.usd, a.total, spent(&w.shop.home, None)), (0.0, 0.0, 1.0));
     let c = &w.calls()[1];
     assert_eq!((value(c, "--resume"), value(c, "--model"), w.d.read("w/at")), (String::new(), "qwen3".into(), "http://127.0.0.1:11434".into()));
+}
+
+/// A port that nobody uses now.
+fn port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+}
+fn busy(port: u16) -> bool {
+    std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
+}
+/// A project whose app is a folder of pages. It needs python3, and Chrome or one of its kind.
+fn with_pages(start: &str, port: u16, look: Value, build: &str) -> W {
+    let own = json!({"test": "sh check.sh", "locked": ["check.sh"], "page": {"start": start, "url": format!("http://127.0.0.1:{port}"), "look": look}}).to_string();
+    let mut files = FILES.to_vec();
+    files[0].1 = &own;
+    files.push(("good.html", "<!doctype html><meta name=viewport content='width=device-width'><title>Good</title><script>alert('hello')</script><h1>All is well</h1>"));
+    files.push((
+        "bad.html",
+        "<!doctype html><title>Bad</title><div style='width:900px;height:3000px'>wide</div><script src='gone.js'></script><script>console.error('no', 'luck'); nothing.here</script>",
+    ));
+    world(&files, &[("tests", TEST), ("build", &builds(build)), ("verify", CHECKED)])
+}
+
+#[test]
+fn pages_are_looked_at_and_shown_to_the_check_and_what_goes_wrong_in_them_is_told() {
+    let port = port();
+    let w = with_pages(&format!("python3 -m http.server {port}"), port, json!(["/good.html", "/bad.html", "/none"]), &format!("echo two >> src/a; {SAVE}"));
+    let t = w.go(w.task());
+    assert_eq!((&t["verified"]["passed"], &t["route"], &t["look"]["commit"]), (&json!(true), &json!(["tests", "build", "look", "verify"]), &t["commit"]), "{t}");
+    let pages = array(&t["look"], "pages");
+    let of = |n: usize| {
+        (s(&pages[n], "path"), s(&pages[n], "on"), pages[n]["status"].as_i64().unwrap(), array(&pages[n], "errors").len(), pages[n]["wide"] == true, pages[n]["cut"] == true, pages[n]["slow"] == true)
+    };
+    // A page that asks something does not hold it up.
+    assert_eq!((of(0), of(1)), (("/good.html", "phone", 200, 0, false, false, false), ("/good.html", "desktop", 200, 0, false, false, false)));
+    assert_eq!((of(2), of(3)), (("/bad.html", "phone", 200, 3, true, true, false), ("/bad.html", "desktop", 200, 3, false, true, false)), "{pages:?}");
+    assert_eq!((of(4).2, pages.len()), (404, 6));
+    let errors = pages[2]["errors"].to_string();
+    for part in ["no luck", "gone.js", "nothing is not defined"] {
+        has(&errors, part);
+    }
+    for (n, width) in [(0, 390u32), (1, 1280)] {
+        let png = std::fs::read(s(&pages[n], "file")).unwrap();
+        assert_eq!((&png[1..4], u32::from_be_bytes(png[16..20].try_into().unwrap())), (&b"PNG"[..], width));
+    }
+    // The check gets to read them, and nobody else is told of them.
+    let looks = w.d.at("home/looks/c1");
+    let calls = w.calls();
+    assert_eq!(value(&calls[2], "--add-dir"), looks.to_str().unwrap());
+    has(&w.prompts("verify")[0], "/bad.html");
+    assert!(calls[..2].iter().all(|c| value(c, "--add-dir").is_empty()));
+    // Nothing is left of the app or the browser.
+    assert!(!busy(port));
+    let left: Vec<_> = std::fs::read_dir(w.d.at("home")).unwrap().flatten().map(|f| f.file_name().into_string().unwrap()).filter(|f| f.starts_with("chrome-")).collect();
+    assert!(left.is_empty(), "{left:?}");
+    // Built again, the last look is of another commit: it is gone, and the builder is not shown it.
+    let again = build(&w.shop, call(t)).unwrap().unwrap()["payload"].take();
+    assert_eq!((&again["look"], w.prompts("build")[1].contains("/bad.html")), (&Value::Null, false));
+}
+#[test]
+fn an_app_that_does_not_start_is_built_again_and_what_is_not_its_fault_asks_a_person() {
+    let two = format!("echo two >> src/a; {SAVE}");
+    let free = port();
+    let t = with_pages("sh src/start.sh", free, json!(["/"]), &format!("echo 'echo broken inside >&2; exit 3' > src/start.sh; {two}")).go_unpaid();
+    assert_eq!((&t["verified"]["passed"], &t["stopped"]), (&json!(false), &Value::Null));
+    has(&first_check(&t), "the app does not start");
+    has(&first_check(&t), "broken inside");
+
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let there = taken.local_addr().unwrap().port();
+    let t = with_pages("sh src/start.sh", there, json!(["/"]), &two).go_unpaid();
+    has(s(&t, "why"), "setup and not the change: its pages could not be looked at: something else already answers");
+    let t = with_pages("no-such-program-here", free, json!(["/"]), &two).go_unpaid();
+    has(s(&t, "why"), "setup and not the change: the app could not be started: no-such-program-here is not installed");
+}
+#[test]
+fn what_starting_the_app_rewrites_is_put_back() {
+    let port = port();
+    let start = "echo changed > good.html; exec python3 -m http.server";
+    let w = with_pages("sh src/start.sh", port, json!(["/bad.html"]), &format!("echo '{start} '$PORT_HERE > src/start.sh; echo two >> src/a; {SAVE}").replace("$PORT_HERE", &port.to_string()));
+    let t = w.go(w.task());
+    assert_eq!(t["verified"]["passed"], true, "{t}");
+    assert_eq!(g(&w.d.at("repo"), "status --porcelain"), "");
+}
+impl W {
+    /// As `go`, for a change that no check is paid for.
+    fn go_unpaid(&self) -> Value {
+        let t = self.go(self.task());
+        assert!(self.prompts("verify").is_empty());
+        t
+    }
+}
+#[test]
+fn a_picture_comes_out_of_text_as_it_went_in() {
+    for (text, bytes) in [("", &b""[..]), ("TQ==", b"M"), ("TWE=", b"Ma"), ("TWFu", b"Man"), ("+/8A", &[251, 255, 0])] {
+        assert_eq!(base64(text), bytes);
+    }
 }

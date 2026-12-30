@@ -7,7 +7,7 @@
   "neurons": [
     {"id": "tests", "description": "Writes the tests before the code, sees them fail and locks them. Passes a rebuild or a low-risk change through.", "serve": ["WORKSHOP_EXE", "neuron", "tests"], "timeout": 1500000, "env": ["WORKSHOP", "HOME", "USER", "TMPDIR", "CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY"], "effect": true},
     {"id": "build", "description": "Writes the change on the task's branch (an effect: a crash after it starts is `unknown`, not a failure).", "serve": ["WORKSHOP_EXE", "neuron", "build"], "timeout": 2700000, "env": ["WORKSHOP", "HOME", "USER", "TMPDIR", "CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY"], "effect": true},
-    {"id": "verify", "description": "Checks what was built against the card.", "serve": ["WORKSHOP_EXE", "neuron", "verify"], "timeout": 900000, "env": ["WORKSHOP", "HOME", "USER", "TMPDIR", "CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY"]}
+    {"id": "verify", "description": "Checks what was built against the card.", "serve": ["WORKSHOP_EXE", "neuron", "verify"], "timeout": 1140000, "env": ["WORKSHOP", "HOME", "USER", "TMPDIR", "CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY"]}
   ],
   "links": [
     {"from": "tests", "to": "build"},
