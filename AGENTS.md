@@ -9,6 +9,8 @@ From an idea to merged code, as one agent-neuron network. Read [README.md](READM
 - Agents cannot delete a file. A builder lists what should go, and `delete` in `src/lock.rs` does it: only what git has, and never a test, a locked file or `factory.json`.
 - `src/live.rs` writes down what is being done, for a person to see. Nothing is decided on it, and it keeps commands and file names, never
   what a file holds.
+- `scripts/release.sh` builds the downloads for Mac and Linux on a Mac, and `--draft` puts them on GitHub as a draft. Only a person publishes it. Raise the version
+  in `Cargo.toml` first. It refuses a program that names the home folder of whoever built it.
 - `src/look.rs` opens the pages. It only looks, and no agent gets the browser: keep it so.
 - The project branch moves only through `src/merge.rs`, which tests what came out of the merge first.
 - **The build and the review are ports** of agent-neuron-factory (`src/build.rs`, `src/lock.rs`, `prompts/`) and agent-neuron-pr (`src/review.rs`), which are still Node programs of their own. A fix here may be needed there too, and the other way round: say so.

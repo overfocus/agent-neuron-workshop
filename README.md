@@ -13,12 +13,15 @@ result. Then it stops and asks you. Nothing is merged without your yes, your `ma
 
 This runs the whole thing on a made-up project, with scripts in place of the agents. No account, no model, no cost.
 
-You need git and [Rust](https://rustup.rs), which builds it once, in a minute or two. It is one program, with everything in it:
+You need git, on a Mac or on Linux. It is one program, with everything in it:
 
 ```sh
-cargo install --git https://github.com/overfocus/agent-neuron-workshop --locked
+curl -fsSL https://github.com/overfocus/agent-neuron-workshop/releases/latest/download/install.sh | sh
 neuron-workshop demo
 ```
+
+[The script](scripts/install.sh) checks what it downloaded and puts it into `~/.local/bin`. Run it again to get a newer version. If you
+have [Rust](https://rustup.rs) and would rather build it: `cargo install --git https://github.com/overfocus/agent-neuron-workshop --locked`.
 
 Try the idea "let friends split a bill", and start the cards it makes. One gets sent back by a reviewer, and one gets stuck
 because its builder changed a locked test. You decide what happens. Open the address it prints.

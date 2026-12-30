@@ -143,10 +143,14 @@ fn pipe() -> Res<(OwnedFd, OwnedFd)> {
     });
     Ok(unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) })
 }
+/// What Chrome says goes into this file of its profile, and away with it.
+const SAYS: &str = "workshop-says.txt";
 impl Chrome {
     fn start(bin: &Path, profile: PathBuf, until: Instant, stop: &Stop) -> Res<Chrome> {
         let ((its_in, to), (from, its_out)) = (pipe()?, pipe()?);
         let (r, w) = (its_in.as_raw_fd(), its_out.as_raw_fd());
+        fs::create_dir_all(&profile).map_err(|e| format!("{}: {e}", profile.display()))?;
+        let says = File::create(profile.join(SAYS)).map_err(|e| e.to_string())?;
         let mut c = Command::new(bin);
         c.args(["--headless=new", "--remote-debugging-pipe", "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-networking", "--disable-sync"])
             .args(["--use-mock-keychain", "--password-store=basic", "--mute-audio", "--hide-scrollbars"])
@@ -154,7 +158,7 @@ impl Chrome {
             .env_remove("WORKSHOP")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(says)
             .process_group(0);
         // Out of the way first: one of the two may be 3 or 4 itself. Only calls that are allowed between fork and exec.
         unsafe {
@@ -181,6 +185,13 @@ impl Chrome {
         });
         Ok(Chrome { child, to: File::from(to), from: lines, asked: 0, events: Vec::new(), profile, until, stop: stop.clone() })
     }
+    /// Why it ended, in its own words: as root on Linux, or without a library it needs, it does not start at all.
+    fn ended(&self) -> String {
+        let said = fs::read(self.profile.join(SAYS)).unwrap_or_default();
+        let said = String::from_utf8_lossy(&said);
+        let last: String = said.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or("").chars().take(300).collect();
+        if last.is_empty() { "Chrome ended by itself".into() } else { format!("Chrome ended by itself: {last}") }
+    }
     /// The next thing it says, or none in that time.
     fn next(&mut self, wait: Duration) -> Res<Option<Value>> {
         let end = Instant::now() + wait;
@@ -194,7 +205,7 @@ impl Chrome {
             let left = end.saturating_duration_since(Instant::now());
             match self.from.recv_timeout(left.min(Duration::from_millis(100))) {
                 Ok(v) => return Ok(Some(v)),
-                Err(RecvTimeoutError::Disconnected) => return Err("Chrome ended by itself".into()),
+                Err(RecvTimeoutError::Disconnected) => return Err(self.ended()),
                 Err(RecvTimeoutError::Timeout) if left.is_zero() => return Ok(None),
                 Err(RecvTimeoutError::Timeout) => {}
             }
