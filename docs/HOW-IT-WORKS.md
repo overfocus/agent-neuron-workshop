@@ -14,6 +14,8 @@
 - **It stops and asks** after three builds of a card, or when the card reaches its limit, $3 unless you say otherwise.
 - **Your reasons stay with the card.** Everything you said when you sent it back goes to each next builder and check, whichever model
   has the job, and you see it again when you are asked to approve. The reviewers are not told: they judge only the lines.
+- **You can say something once.** "Keep this for every card" makes a reason a lesson: every later card gets it, and its check has to answer to it. If the
+  check did not, you are told when you are asked to approve. Only you can keep, change or remove one ([docs/MEMORY.md](MEMORY.md)).
 - **A small finding is not lost.** Once the card is merged, it comes back as a card of its own.
 - **You can close it.** Open it again, and questions are asked again; a build that was cut off waits for you as a stuck card.
 
@@ -42,6 +44,6 @@ While a workshop is open, `open.json` in its folder holds the page's address, wi
 | Request | What it does |
 |---|---|
 | `GET /events` | The whole board as JSON, again after every change (server-sent events) |
-| `POST /do` | One action, as JSON: `idea`, `add`, `edit`, `ready`, `back`, `drop`, `redo`, `priority`, `choose`, `plan` (a card, as several), `suggestion` (`to`: `issue`, `card` or `drop`), `model`, `publish` or `latest` (each with the `commit` you were shown) or `close` |
+| `POST /do` | One action, as JSON: `idea`, `add`, `edit`, `ready`, `back`, `drop`, `redo`, `priority`, `choose`, `plan` (a card, as several), `suggestion` (`to`: `issue`, `card` or `drop`), `lesson` (`to`: `add`, `edit`, `remove` or `project`), `model`, `publish` or `latest` (each with the `commit` you were shown) or `close` |
 | `GET /publish`, `GET /latest` | On a project opened with `--github`: what publishing would push, and what is new on GitHub |
 | `GET /diff?id=c2` | What a card changes, as text |

@@ -344,3 +344,37 @@ fn what_the_pages_look_like_is_shown_where_you_say_yes() {
     has(&String::from_utf8_lossy(&get(&format!("wrong&id={id}&n=1"))), "403 Forbidden");
     page.close();
 }
+
+#[test]
+fn what_you_keep_on_one_card_is_told_to_every_agent_of_the_next() {
+    let o = Open::new();
+    let page = Page::serve(o.w.clone(), "").unwrap();
+    let act = |v: Value| workshop::server::ask(&page.url, "POST", "/do", Some(v)).unwrap();
+    let id = o.start("Say what each person owes");
+    o.gets(&id, "Approve");
+    let long = "x".repeat(301);
+    has(s(&act(json!({"do": "redo", "id": id, "note": long, "keep": true})), "why"), "at most 300");
+    assert_eq!(o.w.card(&id)["column"], "Approve"); // nothing was sent back
+    let turn = o.w.card(&id)["turn"].as_i64();
+    assert_eq!(act(json!({"do": "redo", "id": id, "note": "Never print a currency sign", "keep": true}))["ok"], true);
+    until(40_000, || (o.w.card(&id)["turn"].as_i64() > turn).then_some(())).unwrap();
+    o.gets(&id, "Approve");
+    o.press(&id, "land");
+    o.gets(&id, "Done");
+    let own = o.dir.program("own", SWAPS);
+    o.dir.put("agents.json", &json!({"mine": {"command": [own, o.dir.at("asked"), o.home.join("models.json")]}}).to_string());
+    for job in ["build", "verify"] {
+        o.w.give(job, "mine:some-model").unwrap();
+    }
+    let next = o.start("Add a tip to the total");
+    until(40_000, || ["Approve", "Stuck"].contains(&s(&o.w.card(&next), "column")).then_some(())).unwrap();
+    let jobs: Vec<Value> = o.dir.read("asked").lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert!(jobs.iter().any(|j| j["job"] == "build"));
+    for j in &jobs {
+        has(s(j, "prompt"), "Never print a currency sign");
+    }
+    let view = workshop::server::ask(&page.url, "GET", "/view", None).unwrap();
+    assert_eq!((&view["lessons"][0]["text"], &view["lessons"][0]["from"]), (&json!("Never print a currency sign"), &json!(id)));
+    assert_eq!(act(json!({"do": "lesson", "to": "remove", "id": "l99"}))["ok"], false);
+    page.close();
+}

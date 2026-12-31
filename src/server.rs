@@ -1,6 +1,6 @@
 //! The workshop's page, on this computer only. It can press your buttons, so every request needs the token in the page's
 //! address, and one that names another host is refused: another site open in the same browser can do neither.
-use crate::board::waits;
+use crate::board::{moving, no_lesson, waits};
 use crate::github::GitHub;
 use crate::http::read_head;
 use crate::util::{Res, array, random_hex, s, sleep};
@@ -146,6 +146,7 @@ impl Page {
             })
             .collect();
         let suggestions: Vec<Value> = all("suggestions").into_iter().filter(|i| i["column"] == "Suggested").collect();
+        let lessons: Vec<Value> = all("lessons").iter().map(|l| tidy(json!({"id": l["id"], "text": l["text"], "from": l["from"], "card": moving(&state, s(l, "id"))}))).collect();
         let held = w.held(None);
         // What the ready cards may cost, going by those that are done.
         let ready = cards.iter().filter(|c| c["column"] == "Ready" && !array(c, "checks").is_empty()).count();
@@ -157,7 +158,7 @@ impl Page {
         let name = w.repo.file_name().map(|n| n.to_string_lossy().into_owned());
         tidy(json!({
             "project": name, "branch": w.branch, "note": self.note, "over": w.over(), "usd": (w.spent(None) - held).max(0.0), "held": held, "before": w.before, "queue": queue, "running": w.running(), "total": w.total, "models": w.models(), "offers": *self.offers.lock().unwrap(),
-            "github": w.github.get().map(|g| g.view()), "ideas": ideas, "cards": cards, "suggestions": suggestions,
+            "github": w.github.get().map(|g| g.view()), "ideas": ideas, "cards": cards, "suggestions": suggestions, "lessons": lessons,
         }))
         .to_string()
     }
@@ -179,7 +180,24 @@ impl Page {
                 to @ ("card" | "drop") => w.suggested(id, to, json!({"title": p["title"], "text": p["text"], "checks": lines(&p["checks"])})),
                 _ => return no("no such move"),
             },
-            "ready" | "back" | "drop" | "redo" | "priority" | "plan" | "anyway" => w.go_with(id, what, json!({"note": p["note"], "priority": p["priority"]})),
+            "redo" if p["keep"] == true && no_lesson(&w.state(), "", &p["note"]).is_some() => return no(no_lesson(&w.state(), "", &p["note"]).unwrap_or_default()),
+            "lesson" => {
+                let to = s(p, "to");
+                let why = match to {
+                    "add" => no_lesson(&w.state(), "", &p["text"]),
+                    "edit" => no_lesson(&w.state(), id, &p["text"]),
+                    "remove" | "project" => None,
+                    _ => return no("no such move"),
+                };
+                if let Some(why) = why {
+                    return no(why);
+                }
+                if to != "add" && w.state()["lessons"].get(id).is_none() {
+                    return no("that lesson is not there any more");
+                }
+                w.lesson(to, id, &p["text"])
+            }
+            "ready" | "back" | "drop" | "redo" | "priority" | "plan" | "anyway" => w.go_with(id, what, json!({"note": p["note"], "keep": p["keep"], "priority": p["priority"]})),
             "model" => return said(w.give(s(p, "job"), s(p, "who").trim())),
             "publish" => return hub(&|g| Ok(json!({"ok": true, "url": g.publish(s(p, "commit"))?}))),
             "latest" => return hub(&|g| Ok(json!({"ok": true, "commit": g.latest(s(p, "commit"))?}))),

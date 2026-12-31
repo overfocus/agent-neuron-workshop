@@ -73,7 +73,11 @@ fn plan(shop: &Shop, call: Call) -> Res<Option<Value>> {
     let schema = object(
         json!({"question": t, "options": list, "cards": {"type": "array", "items": object(json!({"title": t, "text": t, "checks": list}))}, "suggestions": {"type": "array", "items": object(json!({"title": t, "text": t}))}}),
     );
-    let prompt = format!("{}\n{}\n", include_str!("../prompts/plan.md"), serde_json::to_string_pretty(&json!({"idea": p["idea"], "answers": p["answers"]})).unwrap());
+    let mut said = json!({"idea": p["idea"], "answers": p["answers"]});
+    if p["lessons"].is_array() {
+        said["lessons"] = p["lessons"].clone();
+    }
+    let prompt = format!("{}\n{}\n", include_str!("../prompts/plan.md"), serde_json::to_string_pretty(&said).unwrap());
     // On the project branch, not on whatever you have checked out.
     let dir = shop.home.join("work/plan");
     if dir.exists() {

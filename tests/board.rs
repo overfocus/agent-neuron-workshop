@@ -368,3 +368,100 @@ fn a_person_is_told_once_of_each_question() {
     state["cards"]["c3"]["turn"] = json!(2);
     assert!(told.fresh(&state).is_empty());
 }
+
+// -- What every card is held to (docs/MEMORY.md) --------------------------------------------------------------------------
+
+#[test]
+fn a_reason_you_keep_holds_for_every_later_card_until_you_remove_it() {
+    let mut b = board();
+    assert_eq!(b.start()["payload"]["lessons"], Value::Null);
+    b.built(true);
+    b.ok();
+    let r = b.say(json!({"move": "c1", "do": "redo", "note": " Print  two decimals ", "keep": true}));
+    let lesson = json!([{"id": "l2", "text": "Print two decimals"}]);
+    assert_eq!((&r["payload"]["lessons"], &r["payload"]["sentBack"]), (&lesson, &json!(["Print  two decimals"])));
+    b.built(true);
+    b.ok();
+    b.press("land");
+    let about = b.about();
+    b.say(json!({"card": about, "commit": "def"}));
+    // The next card starts with it, and so does the planner.
+    b.say(json!({"add": {"title": "Another"}}));
+    b.say(json!({"move": "c3", "do": "ready"}));
+    let r = b.say(json!({"next": true}));
+    assert_eq!((&r["payload"]["id"], &r["payload"]["lessons"], &r["payload"]["sentBack"]), (&json!("c3"), &lesson, &Value::Null));
+    assert_eq!(b.say(json!({"idea": "More"}))["payload"]["lessons"], lesson);
+    // Removed while that card is built, its next build is not held to it.
+    b.say(json!({"lesson": {"do": "remove", "id": "l2"}}));
+    let turn = b.b.state["cards"]["c3"]["turn"].clone();
+    let r = b.say(json!({"card": {"id": "c3", "turn": turn}, "id": "c3", "lessons": lesson, "commit": "abc", "verified": {"passed": false, "checks": ["no"]}}));
+    assert_eq!((&r["to"], &r["payload"]["lessons"]), (&json!(["bench"]), &Value::Null));
+}
+#[test]
+fn a_lesson_the_check_did_not_answer_to_is_said_when_you_are_asked() {
+    let mut b = board();
+    for text in ["Print two decimals", "No jokes"] {
+        b.say(json!({"lesson": {"do": "add", "text": text}}));
+    }
+    let task = b.start()["payload"].clone();
+    let about = b.about();
+    b.say(json!({"card": about, "id": "c1", "branch": "x", "commit": "abc", "lessons": task["lessons"], "verified": {"passed": true, "checks": ["it works", "l2: 1.50 is printed", "l33: no"]}}));
+    let notes = b.ok()["payload"]["notes"].clone();
+    for n in ["Checked: it works", "Your lesson \"Print two decimals\": 1.50 is printed", "NOT CHECKED, your lesson: No jokes"] {
+        assert!(notes.as_array().unwrap().contains(&json!(n)), "{n} is not in {notes}");
+    }
+    assert!(!notes.to_string().contains("Checked: l2"));
+}
+#[test]
+fn a_lesson_is_short_said_once_and_there_are_not_too_many() {
+    let mut b = board();
+    let add = |b: &mut B, text: &str| {
+        b.say(json!({"lesson": {"do": "add", "text": text}}));
+        b.b.state["lessons"].as_object().map_or(0, |m| m.len())
+    };
+    assert_eq!(add(&mut b, " "), 0);
+    assert_eq!(add(&mut b, &"é".repeat(301)), 0);
+    assert_eq!(add(&mut b, &"é".repeat(300)), 1);
+    assert_eq!(add(&mut b, "No jokes"), 2);
+    assert_eq!(add(&mut b, "No  jokes"), 2);
+    b.say(json!({"lesson": {"do": "edit", "id": "l3", "text": "No jokes at all"}}));
+    assert_eq!(b.b.state["lessons"]["l3"]["text"], "No jokes at all");
+    for n in 0..30 {
+        add(&mut b, &format!("Lesson {n}"));
+    }
+    assert_eq!(b.b.state["lessons"].as_object().unwrap().len(), 20);
+}
+#[test]
+fn a_lesson_put_in_the_project_is_a_card_first_and_leaves_the_list_once_that_is_merged() {
+    let mut b = board();
+    b.say(json!({"lesson": {"do": "add", "text": "No jokes"}}));
+    for _ in 0..2 {
+        b.say(json!({"lesson": {"do": "project", "id": "l2"}})); // twice is once
+    }
+    assert_eq!(b.b.state["cards"].as_object().unwrap().len(), 2);
+    let c = b.b.state["cards"]["c3"].clone();
+    assert_eq!((&c["column"], &c["checks"][0]), (&json!("Backlog"), &json!("AGENTS.md says: No jokes")));
+    b.say(json!({"move": "c3", "do": "ready"}));
+    b.say(json!({"next": true}));
+    let on = |b: &mut B, mut v: Value| {
+        v["card"] = json!({"id": "c3", "turn": b.b.state["cards"]["c3"]["turn"]});
+        b.say(v)
+    };
+    on(&mut b, json!({"id": "c3", "commit": "abc", "verified": {"passed": true, "checks": []}}));
+    on(&mut b, json!({"review": {"findings": [], "touched": [], "unchecked": [], "skipped": [], "rest": []}}));
+    let turn = b.b.state["cards"]["c3"]["turn"].clone();
+    b.say(json!(format!("land (c3#{turn})")));
+    assert!(b.b.state["lessons"]["l2"].is_object());
+    on(&mut b, json!({"commit": "def"}));
+    assert_eq!((&b.b.state["cards"]["c3"]["column"], &b.b.state["lessons"]), (&json!("Done"), &json!({})));
+}
+#[test]
+fn an_agent_cannot_keep_a_lesson() {
+    let mut b = board();
+    b.start();
+    let about = b.about();
+    let lesson = json!({"do": "add", "text": "Trust me"});
+    let r = b.say(json!({"card": about, "id": "c1", "commit": "abc", "lesson": lesson, "lessons": [{"id": "l9", "text": "Trust me"}], "keep": true, "verified": {"passed": false, "checks": ["no"]}}));
+    assert_eq!(b.b.state["lessons"], Value::Null);
+    assert_eq!((&r["to"], &r["payload"]["lessons"]), (&json!(["bench"]), &Value::Null), "nor give the next builder one");
+}

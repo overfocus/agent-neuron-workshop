@@ -281,6 +281,10 @@ impl Workshop {
     pub fn edit(&self, card: Value) {
         self.send("moves", json!({"edit": card}));
     }
+    /// What you do with what every card is held to: "add", "edit", "remove" or "project".
+    pub fn lesson(&self, what: &str, id: &str, text: &Value) {
+        self.send("moves", json!({"lesson": {"do": what, "id": id, "text": text}}));
+    }
     pub fn go(&self, id: &str, what: &str) {
         self.go_with(id, what, json!({}));
     }

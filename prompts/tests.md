@@ -1,6 +1,6 @@
 ## Your stage: tests
 
-Write the tests for this change, before any of its code exists. Someone else writes the code, and may not change your tests. Work from the `spec` and its `checks` if there are any, otherwise from the ask. If `sentBack` is there, a person refused earlier versions for those reasons: they count over the spec, and the later over the earlier. Test what the change must do, through the interface the repository's own tests use, and not how it is done.
+Write the tests for this change, before any of its code exists. Someone else writes the code, and may not change your tests. Work from the `spec` and its `checks` if there are any, otherwise from the ask. If `sentBack` is there, a person refused earlier versions for those reasons: they count over the spec, and the later over the earlier. A lesson in `lessons` that a program can check for this change gets a test too. Test what the change must do, through the interface the repository's own tests use, and not how it is done.
 
 - Change only tests and what only they use (fixtures, helpers). Write none of the change itself. If the change makes an existing test wrong, update that test now: it is locked too.
 - This is a fresh worktree. Its dependencies are already installed.
