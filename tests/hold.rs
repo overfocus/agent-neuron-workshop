@@ -35,14 +35,15 @@ fn can() -> bool {
 #[test]
 fn a_test_works_in_its_folder_as_it_always_did() {
     let c = Card::new(
-        "set -e\ngrep -q one src/a; echo made > made; echo x > \"$TMPDIR/x\"; echo x > \"$HOME/x\"\n\
+        "set -e\ngrep -q one src/a; echo made > made; echo x > \"${TMPDIR:-/tmp}/workshop-x\"\n\
          git log --oneline | grep -q start\n\
          mkdir r; cd r; git init -q; git commit -q --allow-empty -m theirs 2>&1; git log 2>&1; cd ..\n\
-         [ -z \"$GH_TOKEN$WORKSHOP\" ]; echo \"$HOME\" > where\n",
+         echo \"$HOME\" > where\n",
     );
     c.passes();
     assert_eq!(c.0.read("card/made"), "made\n");
     if can() {
+        Card::new("set -e; echo x > \"$HOME/x\"; [ -z \"$GH_TOKEN$WORKSHOP\" ]\n").passes(); // held only: else it would be your home
         let own = c.0.read("card/where");
         assert_ne!(own.trim(), std::env::var("HOME").unwrap());
         assert!(!Path::new(own.trim()).exists(), "its home is gone after it");
