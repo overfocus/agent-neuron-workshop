@@ -62,7 +62,20 @@ pub fn engine(network: &str, stream: &str, inside: &str) -> Res<()> {
     let outer = trace::Stream::open(stream)?;
     let inner = trace::Stream::open_gz_as(inside, "the inspection stream")?;
     let (o, i) = (outer.clone(), inner.clone());
-    let opts = run::RunOpts { inputs: run::LIVE.into(), ping_every: 10_000, grants: None, asks: None, run_file: None, peers: None, confine: None, at_once: None, result: false, journal: None };
+    let opts = run::RunOpts {
+        notify: None,
+        notify_text: false,
+        inputs: run::LIVE.into(),
+        ping_every: 10_000,
+        grants: None,
+        asks: None,
+        run_file: None,
+        peers: None,
+        confine: None,
+        at_once: None,
+        result: false,
+        journal: None,
+    };
     let ran = run::run_inspected(network, &opts, Some(Box::new(move |e| o.emit(&e))), Some((vec!["build".into(), "review".into()], Box::new(move |e| i.emit(&e)))));
     for s in [&outer, &inner] {
         s.finish();

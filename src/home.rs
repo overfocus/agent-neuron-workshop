@@ -89,6 +89,7 @@ pub fn open_project(o: Open) -> Res<Project> {
     let (repo, home) = home_of(&o.folder, &o.projects)?;
     git(&repo, &["rev-parse", "--verify", "-q", "HEAD"]).map_err(|_| format!("{} has no commit yet: the workshop starts from one", repo.display()))?;
     private_dir(&home)?;
+    crate::hold::says(&home)?; // a file that cannot be used is said now, and not when a card is half done
     let known = read_json(&home.join("project.json"));
     let was = known.as_ref().map(|k| s(k, "branch").to_string());
     if let (Some(was), Some(branch)) = (&was, &o.branch)

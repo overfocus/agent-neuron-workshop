@@ -85,9 +85,9 @@ fn tests_are_locked_with_their_command_and_with_what_it_lists() {
     commit(&d.0, &[("tests/new.sh", "grep -q yes src/a.c\n")], "a test");
     let said = |c: &str| json!({"files": ["tests/new.sh"], "command": words(c)});
     for c in ["npm test", "sh"] {
-        has(&problem_with(&d.0, &before, &said(c), &stop).unwrap().unwrap(), "must be sh check.sh");
+        has(&problem_with(&d.0, &d.0, &before, &said(c), &stop).unwrap().unwrap(), "must be sh check.sh");
     }
-    assert_eq!(problem_with(&d.0, &before, &said("sh check.sh"), &stop).unwrap(), None);
+    assert_eq!(problem_with(&d.0, &d.0, &before, &said("sh check.sh"), &stop).unwrap(), None);
     let held = lock(&d.0, &before, &words("sh check.sh")).unwrap();
     commit(&d.0, &[("src/a.c", "yes\n")], "code");
     assert!(broken(&d.0, &held).unwrap().is_empty());

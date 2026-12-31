@@ -27,7 +27,7 @@ Commands are plain words, without quotes or a shell. If you need more, put it in
 - **Let the build find its files by itself,** as `$(wildcard tests/*.cpp)` does. If a new test has to be added to a list by hand,
   the file with that list is locked with the test, and the builder cannot add its own code to it.
 - **Have git ignore what the build makes.** A file left lying about makes an agent's work unusable.
-- This is not a sandbox: `make` runs whatever the Makefile says.
+- This is not a sandbox: `make` runs whatever the Makefile says. Only [the tests the workshop runs](TESTS.md) are held.
 
 ## Let it look at your pages
 

@@ -7,7 +7,7 @@
 | **Build** | A network inside this one. One agent writes the tests and they are locked, another writes the code, a third checks it, with pictures of the pages if the project says how its app starts |
 | **Review** | A network inside this one. Each risky part of the change gets a question of its own |
 | **Approve** | You see the change and what was found. Merge it, send it back in your own words, or drop it |
-| **Land** | Merges it in a folder of its own, runs the tests on the merged code, and only then moves the project branch |
+| **Land** | Merges it in a folder of its own, runs the tests on the merged code, [held](TESTS.md), and only then moves the project branch |
 
 - **Your `main` is safe.** Finished cards go into a branch called `workshop`. Your own checkout is left alone, and nothing is pushed unless you publish.
 - **One card at a time,** so each starts from what the last one left. A stuck card lets the next one go ahead.

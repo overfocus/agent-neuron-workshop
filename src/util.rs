@@ -104,20 +104,18 @@ const TAIL: usize = 1500;
 
 /// Runs a command to its end, or stops it with all that it started. `why` has the end of what it printed.
 pub fn run(cwd: &Path, command: &[String], ms: u64, stop: &Stop) -> Res<Ran> {
+    run_as(cwd, command, command, ms, stop, false, |_| Ok(()))
+}
+/// The same for a command that is started as another one (`real`), and with what `prepare` puts on it. With `alone`, nothing
+/// that it started is left running after it.
+pub fn run_as(cwd: &Path, command: &[String], real: &[String], ms: u64, stop: &Stop, alone: bool, prepare: impl FnOnce(&mut Command) -> Res<()>) -> Res<Ran> {
     let name = command.join(" ");
     // CI, so a test runner that would watch for changes runs once. And a `node --test` that finds NODE_TEST_CONTEXT takes
     // itself for a nested one, runs nothing and passes.
-    let child = Command::new(&command[0])
-        .args(&command[1..])
-        .current_dir(cwd)
-        .env("CI", "1")
-        .env_remove("NODE_TEST_CONTEXT")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0) // npm and make do not hand a signal on to what they run
-        .spawn();
-    let mut child = match child {
+    let mut c = Command::new(&real[0]);
+    c.args(&real[1..]).current_dir(cwd).env("CI", "1").env_remove("NODE_TEST_CONTEXT").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0); // npm and make do not hand a signal on to what they run
+    prepare(&mut c)?;
+    let mut child = match c.spawn() {
         Ok(c) => c,
         Err(e) => return Ok(Ran { ok: false, late: true, why: format!("{name}: {}", missing(&command[0], &e)) }),
     };
@@ -160,7 +158,7 @@ pub fn run(cwd: &Path, command: &[String], ms: u64, stop: &Stop) -> Res<Ran> {
         }
         sleep(10);
     }
-    if hard.is_some() {
+    if hard.is_some() || alone {
         kill(group, libc::SIGKILL);
     }
     if stop.is() {

@@ -3,12 +3,13 @@
 //!
 //! The task rides from step to step: { id, ask, spec, worktree, branch, route, log, sessions, totals, costUsd, … }.
 use crate::agent::{self, Answer, Ask, CHECK, Shop, WRITE, object};
+use crate::hold;
 use crate::live::Live;
 use crate::lock::{broken, changed_since, delete, edited, head, lock, problem_with, rewrote, uncommitted, untracked};
 use crate::look::{self, Looked};
 use crate::project::page;
 use crate::serve::Call;
-use crate::util::{RUN_MS, Res, Stop, array, git, paths, run, s, texts};
+use crate::util::{Res, Stop, array, git, paths, s, texts};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
@@ -105,7 +106,7 @@ pub fn tests(shop: &Shop, call: Call) -> Res<Option<Value>> {
             log(&mut t, format!("tests: none written: {summary}"));
             return Ok(Some(json!({"payload": t})));
         }
-        match problem_with(&dir, &before, &j.value, &call.stop)? {
+        match problem_with(&shop.home, &dir, &before, &j.value, &call.stop)? {
             Some(why) => problem = why,
             None => {
                 on(&mut t, "tests");
@@ -181,7 +182,7 @@ pub fn build(shop: &Shop, call: Call) -> Res<Option<Value>> {
     }
     let command = texts(&t["tests"], "command");
     let live = Live::begin(&shop.home, s(&t, "id"), "run-tests", &command.join(" "), None);
-    let r = run(&dir, &command, RUN_MS, &call.stop)?;
+    let r = hold::test(&shop.home, &dir, &command, &call.stop)?.ran;
     if !r.ok {
         live.failed(&r.why);
     }
