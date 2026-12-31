@@ -14,6 +14,9 @@ const BUSY: [&str; 4] = ["Building", "Review", "Approve", "Landing"];
 const MAX_CARDS: usize = 8;
 const MAX_QUESTIONS: usize = 3;
 const MAX_SUGGESTIONS: usize = 8;
+pub const MAX_LESSONS: usize = 20;
+/// The most characters of a lesson.
+pub const LESSON: usize = 300;
 static BUTTON: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\w+) \(([ci]\d+)#(\d+)\)$").unwrap());
 
 type Out = Option<Value>;
@@ -74,10 +77,41 @@ pub fn due(state: &Value) -> Option<&Value> {
     ready.sort_by_key(|c| (-number(&c["priority"]), number(&c["since"])));
     ready.first().copied()
 }
+/// The card that is to put this lesson in the project, while there is one.
+pub fn moving<'a>(state: &'a Value, lesson: &str) -> Option<&'a str> {
+    all(state, "cards").find(|c| c["lesson"] == lesson && !["Done", "Dropped"].contains(&s(c, "column"))).map(|c| s(c, "id"))
+}
 /// What was being done, or waits for an answer.
 pub fn under_way(state: &Value) -> Vec<Value> {
     let cards = all(state, "cards").filter(|c| BUSY.contains(&s(c, "column")) || c["column"] == "Stuck");
     cards.chain(all(state, "ideas").filter(|i| ["Planning", "Asking"].contains(&s(i, "column")))).map(|c| json!({"id": c["id"], "turn": c["turn"]})).collect()
+}
+
+/// Words with one space between them.
+fn plain(v: &Value) -> String {
+    text(v).split_whitespace().collect::<Vec<_>>().join(" ")
+}
+/// Why this cannot be a lesson, or be what the lesson `of` says from now on (docs/MEMORY.md).
+pub fn no_lesson(state: &Value, of: &str, said: &Value) -> Option<String> {
+    let said = plain(said);
+    let long = said.chars().count();
+    if said.is_empty() {
+        return Some("Say what every card should be held to.".into());
+    }
+    if long > LESSON {
+        return Some(format!("A lesson for every card has at most {LESSON} characters, and this has {long}. Say it shorter, or keep it for this card only."));
+    }
+    if all(state, "lessons").any(|l| l["id"] != of && l["text"] == said.as_str()) {
+        return Some("Every card is held to that already.".into());
+    }
+    if of.is_empty() && all(state, "lessons").count() >= MAX_LESSONS {
+        return Some(format!("There are {MAX_LESSONS} lessons, which is the most. Remove one first."));
+    }
+    None
+}
+/// What the check said of a lesson: it answers to each by its id.
+fn held<'a>(checks: &'a [Value], id: &str) -> Option<&'a str> {
+    checks.iter().filter_map(Value::as_str).find_map(|c| c.trim().strip_prefix(id)?.strip_prefix(':')).map(str::trim)
 }
 
 /// What an agent would do later, of those that have a name.
@@ -269,6 +303,15 @@ impl Board {
         if !array(&c, "sentBack").is_empty() {
             task["sentBack"] = c["sentBack"].clone();
         }
+        // As they are now: one that was removed since the last build does not hold any more.
+        let lessons = self.lessons();
+        if lessons.is_empty() {
+            if let Some(t) = task.as_object_mut() {
+                t.shift_remove("lessons");
+            }
+        } else {
+            task["lessons"] = json!(lessons);
+        }
         self.send(id, "Building", "bench", task, s(&c, "why"))
     }
     fn fresh(&mut self, id: &str) -> Out {
@@ -310,7 +353,7 @@ impl Board {
             return self.stuck(id, &why, notes);
         }
         if task["verified"]["passed"] != true {
-            let mut why = lines(&task["verified"]["checks"], 12);
+            let mut why = lines(&task["verified"]["checks"], 12 + MAX_LESSONS);
             if why.is_empty() {
                 why.push("The check did not pass.".into());
             }
@@ -339,7 +382,14 @@ impl Board {
         if self.get(id)["task"]["verified"]["person"] == true {
             notes.push("Its check could not run here, and you said that you checked it yourself.".into());
         }
-        notes.extend(array(&self.get(id)["task"]["verified"], "checks").iter().map(|x| format!("Checked: {}", text(x))));
+        let task = &self.get(id)["task"];
+        let (checks, lessons) = (array(&task["verified"], "checks"), array(task, "lessons"));
+        let of_lesson = |x: &&Value| lessons.iter().any(|l| held(std::slice::from_ref(*x), s(l, "id")).is_some());
+        notes.extend(checks.iter().filter(|x| !of_lesson(x)).map(|x| format!("Checked: {}", text(x))));
+        notes.extend(lessons.iter().map(|l| match held(checks, s(l, "id")) {
+            Some(what) => format!("Your lesson \"{}\": {what}", s(l, "text")),
+            None => format!("NOT CHECKED, your lesson: {}", s(l, "text")),
+        }));
         notes.extend(open.iter().map(|f| format!("Noted by a reviewer: {}", says(f))));
         if !unchecked.is_empty() {
             notes.push(format!("NOT CHECKED, the reviewer failed: {}", unchecked.iter().map(text).collect::<Vec<_>>().join(", ")));
@@ -361,6 +411,10 @@ impl Board {
             return self.stuck(id, &why, vec![]);
         }
         self.it(id)["commit"] = p["commit"].clone();
+        // It put a lesson in the project, where every agent reads it.
+        if let Some(l) = self.get(id)["lesson"].as_str().map(String::from) {
+            self.unlearn(&l);
+        }
         // What a reviewer noted and nobody had to mend comes back as a card of its own.
         for f in array(&self.get(id)["review"].clone(), "findings").iter().filter(|f| f["stands"] != false && !is(&f["serious"])) {
             let card = json!({"title": format!("Look at {}: {}", s(f, "path"), line(s(f, "problem"), 80)), "text": format!("{}\n\nThe line: {}", says(f), s(f, "text"))});
@@ -371,7 +425,11 @@ impl Board {
 
     fn plan(&mut self, id: &str) -> Out {
         let i = self.get(id);
-        let payload = json!({"idea": if is(&i["text"]) { &i["text"] } else { &i["title"] }, "answers": i["answers"]});
+        let mut payload = json!({"idea": if is(&i["text"]) { &i["text"] } else { &i["title"] }, "answers": i["answers"]});
+        let lessons = self.lessons();
+        if !lessons.is_empty() {
+            payload["lessons"] = json!(lessons);
+        }
         self.send(id, "Planning", "plan", payload, "")
     }
     /// A card that is too big for one build goes to the planner, as an idea does. It stays, and knows which cards it became.
@@ -458,6 +516,47 @@ impl Board {
         it["column"] = json!(to);
         it["url"] = p["url"].clone();
         None
+    }
+
+    /// What every card is held to, as an agent is told it.
+    fn lessons(&self) -> Vec<Value> {
+        all(&self.state, "lessons").map(|l| json!({"id": l["id"], "text": l["text"]})).collect()
+    }
+    fn learn(&mut self, said: &Value, from: &str) {
+        if no_lesson(&self.state, "", said).is_none() {
+            let id = self.next_id('l');
+            self.state["lessons"][&id] = json!({"id": id, "text": plain(said), "from": from});
+        }
+    }
+    fn unlearn(&mut self, id: &str) {
+        if let Some(m) = self.state["lessons"].as_object_mut() {
+            m.shift_remove(id);
+        }
+    }
+    /// What a person does with the lessons. Nothing an agent says comes here.
+    fn lesson(&mut self, p: &Value) {
+        let id = s(p, "id");
+        if s(p, "do") == "add" {
+            return self.learn(&p["text"], "you");
+        }
+        let Some(l) = self.state["lessons"].get(id).cloned() else { return };
+        match s(p, "do") {
+            "edit" if no_lesson(&self.state, id, &p["text"]).is_none() => self.state["lessons"][id]["text"] = json!(plain(&p["text"])),
+            "remove" => self.unlearn(id),
+            // A card like any other: built, checked, and merged only on a yes. Until then the lesson stays.
+            "project" if moving(&self.state, id).is_none() => {
+                let said = s(&l, "text");
+                let card = json!({
+                    "title": format!("Put a lesson in AGENTS.md: {said}"),
+                    "text": format!("Add this to AGENTS.md at the root of the project, where it fits best, and make the file if there is none. Change nothing else:\n\n{said}"),
+                    "checks": [format!("AGENTS.md says: {said}"), "No other file changed"],
+                });
+                if let Some(new) = self.add(&card, "you") {
+                    self.it(&new)["lesson"] = json!(id);
+                }
+            }
+            _ => {}
+        }
     }
 
     fn land(&mut self, id: &str) -> Out {
@@ -583,6 +682,9 @@ impl Board {
                 let task = &self.get(id)["task"];
                 if !note.trim().is_empty() && is(task) && (!is(&task["stopped"]) || Self::unchecked(task)) && at(&["Approve", "Stuck"]) {
                     self.resume(id);
+                    if p["keep"] == true {
+                        self.learn(&p["note"], id);
+                    }
                     let mut said = array(self.get(id), "sentBack").to_vec();
                     said.push(json!(line(&note, 2000)));
                     let c = self.it(id);
@@ -623,6 +725,11 @@ impl Board {
         }
         if is(&p["suggestion"]) {
             return self.suggested(p);
+        }
+        // Never from a card: that is what a build or a review sends back.
+        if is(&p["lesson"]) && p["card"].is_null() {
+            self.lesson(&p["lesson"]);
+            return None;
         }
         if is(&p["edit"]) {
             return self.edited(&p["edit"]);

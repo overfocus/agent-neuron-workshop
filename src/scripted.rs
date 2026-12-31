@@ -223,7 +223,10 @@ pub fn claude(args: &[String]) -> Res<()> {
         "plan" => plan(prompt)?,
         "tests" => tests(&cwd, &task)?,
         "build" => build(&cwd, &task)?,
-        _ => json!({"passed": true, "checks": task["spec"]["checks"], "setup": ""}),
+        _ => {
+            let lessons = array(&task, "lessons").iter().map(|l| json!(format!("{}: seen in the change", s(l, "id"))));
+            json!({"passed": true, "checks": array(&task["spec"], "checks").iter().cloned().chain(lessons).collect::<Vec<_>>(), "setup": ""})
+        }
     };
     // As the real one does, a resumed session reports its whole cost.
     answer(v, task["totals"][opt("--resume")].as_f64().unwrap_or(0.0) + usd);

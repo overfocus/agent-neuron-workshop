@@ -1,6 +1,6 @@
 # Lessons: what one card teaches the next
 
-**Status: proposed (2026-12-31). Nothing here is built.**
+**Status: decided (2026-12-31): only a person keeps a lesson, the list is private and at most 20, and the engine gets an example. Step 1 is built.**
 
 The wish: memory that grows from run to run. Today a reason you give stays with its card. The next card starts without it.
 
@@ -26,12 +26,12 @@ A project also has a memory already: its `AGENTS.md`. All four projects have one
 
 1. **You keep it.** Where you send a card back, a box says "Keep this for every card". The page also has a list of the lessons, where you can write, change and remove them.
 2. **Every stage gets it.** The planner, the writer of the tests, the builder and the check each get the list, under a name of its own: `lessons`.
-3. **The check holds the card to it.** Each lesson that applies is a check, as a reason in `sentBack` is today. Without this a lesson is only advice.
-4. **You see it work.** At Approve, the notes say which lessons were checked. The list shows the card each one came from.
+3. **The check holds the card to it.** It has to answer to each lesson by its id, also to say that one does not apply. Without this a lesson is only advice.
+4. **You see it work.** At Approve, the notes say what the check found for each lesson, and "NOT CHECKED" for one it did not answer to. The list shows the card each one came from.
 
 | Question | Answer |
 |---|---|
-| Where is it kept? | `lessons.json` in the workshop's own folder, beside the board. Not in the repository: what you say when you refuse something may be private, and the repository may be public |
+| Where is it kept? | With the board, in the workshop's own folder. Not in the repository: what you say when you refuse something may be private, and the repository may be public |
 | How much? | At most 20 lessons of 300 characters. A full list asks you to remove one |
 | What wins? | What you said on the card itself, then its spec, then a lesson. A lesson is older and knows less of this card |
 | Do reviewers get it? | No. They judge only the lines, as today |

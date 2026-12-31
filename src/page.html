@@ -23,6 +23,8 @@
   #idea input { flex: 1 1 260px; }
   input, textarea { width: 100%; background: var(--card); border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; }
   #who { margin-top: 10px; font-size: 14px; } #who summary { cursor: pointer; } #who label { flex: 1 1 150px; }
+  #lessons { margin-top: 10px; font-size: 14px; } #lessons summary { cursor: pointer; } #llist > div { border-left: 3px solid var(--line); padding: 2px 0 2px 12px; margin: 10px 0; max-width: 900px; overflow-wrap: anywhere; }
+  dialog label.tick { display: flex; gap: 8px; align-items: center; } dialog .tick input { width: auto; margin: 0; }
   #said { min-height: 1.4em; color: var(--warn); font-size: 14px; }
   .ask { background: var(--card); border: 2px solid var(--mark); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; max-width: 900px; overflow-wrap: anywhere; }
   .ask.stuck { border-color: var(--warn); }
@@ -60,6 +62,7 @@
   <p class="soft" id="where"></p>
   <form id="idea"><input name="text" aria-label="Your idea" placeholder="What do you want? For example: let friends split a bill" maxlength="4000"><button class="go">Plan it</button><button type="button" id="add">Write a card yourself</button><button type="button" id="publish" hidden>Publish…</button><button type="button" id="latest" hidden>Bring in the latest…</button></form>
   <details id="who" hidden><summary>Who does what</summary><p class="soft">A model of Claude Code, such as opus, sonnet or haiku, or agent:model, such as ollama:qwen3-coder. It counts from the next call on.</p><div class="row"></div><datalist id="offers"></datalist></details>
+  <details id="lessons"><summary id="lsum"></summary><p class="soft">Each agent gets these, and the check has to answer to each. What you say on a card itself counts for more.</p><div id="llist"></div><div class="row"><button type="button" id="ladd">Add a lesson</button></div></details>
   <p id="queue"></p>
   <div id="github"></div>
   <div id="said" role="status"></div>
@@ -80,9 +83,15 @@
   <h2 id="otitle"></h2><p id="owhat"></p><pre id="olist" tabindex="0"></pre>
   <div class="row"><button class="go" value="go" id="ogo">Publish it</button><button value="no">Close</button></div>
 </form></dialog>
+<dialog id="lesson"><form method="dialog">
+  <h2 id="ltitle"></h2>
+  <label>What should every card be held to? <textarea name="text" rows="3" required maxlength="300"></textarea></label>
+  <div class="row"><button class="go" value="save">Save</button><button value="no" formnovalidate>Close</button></div>
+</form></dialog>
 <dialog id="back"><form method="dialog">
   <h2>Send it back</h2>
   <label>What should be different? <textarea name="note" rows="4" required></textarea></label>
+  <label class="tick"><input type="checkbox" name="keep"> Keep this for every card (at most 300 characters)</label>
   <div class="row"><button class="go" value="send">Send it back</button><button value="no" formnovalidate>Close</button></div>
 </form></dialog>
 <script>
@@ -194,12 +203,35 @@ function details(c) {
   drawHistory();
 }
 setInterval(drawHistory, 2000);
-function sendBack(c) {
+function sendBack(c, note = '', keep = false) {
   const f = $('back').querySelector('form');
-  f.elements.note.value = '';
+  f.elements.note.value = note;
+  f.elements.keep.checked = keep;
   $('back').returnValue = '';
-  $('back').onclose = () => { if ($('back').returnValue === 'send') act({ do: 'redo', id: c.id, note: f.elements.note.value }); };
+  $('back').onclose = async () => {
+    if ($('back').returnValue !== 'send') return;
+    const [note, keep] = [f.elements.note.value, f.elements.keep.checked];
+    // What you typed is not lost when it cannot be kept as it is.
+    if (!await act({ do: 'redo', id: c.id, note, keep }) && keep && !view.over) sendBack(c, note, keep);
+  };
   $('back').showModal();
+}
+function teach(l, text = l?.text ?? '') {
+  const f = $('lesson').querySelector('form');
+  $('ltitle').textContent = l ? 'Change this lesson' : 'A lesson for every card';
+  f.elements.text.value = text;
+  $('lesson').returnValue = '';
+  $('lesson').onclose = async () => {
+    if ($('lesson').returnValue !== 'save') return;
+    const text = f.elements.text.value;
+    if (!await act({ do: 'lesson', to: l ? 'edit' : 'add', id: l?.id, text }) && !view.over) teach(l, text);
+  };
+  $('lesson').showModal();
+}
+function drawLesson(l) {
+  const to = (text, where) => button(l.id, text, () => act({ do: 'lesson', id: l.id, to: where }));
+  return el('div', {}, el('p', { textContent: l.text }), el('p', { className: 'soft', textContent: `${l.from === 'you' ? 'Written by you' : `You said it on ${l.from}`}${l.card ? `. ${l.card} is to put it in AGENTS.md, and it leaves this list once that is merged` : ''}` }),
+    el('div', { className: 'row' }, button(l.id, 'Change', () => teach(l)), l.card ? null : to('Put it in the project', 'project'), to('Remove', 'remove')));
 }
 /** What the queue may cost, against what is left. */
 function forecast(q) {
@@ -311,6 +343,9 @@ function draw() {
   // Drawing again must not take the keyboard away from the button it is on.
   const spot = document.activeElement?.dataset?.spot, left = $('cols').scrollLeft;
   $('where').textContent = view.project ? `${view.note ? `${view.note} ` : ''}Finished cards go into the branch "${view.branch}" of ${view.project}. It never touches main, and ${view.github ? 'pushes only when you publish' : 'never pushes'}. ${view.total === undefined ? `Planning included: ${money(view, view.running?.length)}.` : `Since you opened it: ${money({ ...view, usd: Math.max(0, view.usd - view.before) }, view.running?.length)}, of the $${(view.total - view.before).toFixed(2)} you allowed. $${view.usd.toFixed(2)} in all.`}` : '';
+  const lessons = view.lessons ?? [];
+  $('lsum').textContent = lessons.length ? `What every card is held to (${lessons.length})` : 'What every card is held to';
+  $('llist').replaceChildren(...lessons.map(drawLesson));
   $('queue').textContent = forecast(view.queue);
   $('queue').style.color = view.queue?.each * view.queue?.cards > view.queue?.left ? 'var(--warn)' : '';
   const planning = view.ideas.filter((i) => i.column === 'Planning');
@@ -323,6 +358,7 @@ function draw() {
   if (spot) [...document.querySelectorAll('[data-spot]')].find((b) => b.dataset.spot === spot)?.focus({ preventScroll: true });
 }
 $('add').onclick = () => form(null);
+$('ladd').onclick = () => teach(null);
 $('publish').onclick = () => trade('publish');
 $('latest').onclick = () => trade('latest');
 $('idea').onsubmit = async (e) => { e.preventDefault(); const box = e.target.elements.text; if (await act({ do: 'idea', text: box.value })) box.value = ''; };
