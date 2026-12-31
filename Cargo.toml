@@ -15,7 +15,7 @@ name = "neuron-workshop"
 path = "src/main.rs"
 
 [dependencies]
-agent-neuron-engine-rs = { git = "https://github.com/overfocus/agent-neuron", rev = "23def81308ec1696f0afa4d6bf27fe6a6c42970b" }
+agent-neuron-engine-rs = { git = "https://github.com/overfocus/agent-neuron", rev = "b0992bead07bd2ffed0e4717307f973cb0884754" }
 agent-neuron-workshop-tui = { git = "https://github.com/overfocus/agent-neuron-workshop-tui", rev = "e48445b3b24b263e1aab4e10378fcd947f39fa7a" }
 libc = "0.2"
 regex = "1"
