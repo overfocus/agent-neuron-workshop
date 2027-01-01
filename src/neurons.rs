@@ -141,7 +141,7 @@ fn keep(shop: &Shop, mut task: Value, stop: &Stop) -> Res<Value> {
         return Err(format!("its tests cannot be kept, because it also changed {}", other.join(", ")));
     }
     let command = test_command(&worktree, &before)?.unwrap_or(vec!["npm".into(), "test".into()]);
-    if let Some(problem) = problem_with(&worktree, &before, &json!({"files": files, "command": command}), stop)? {
+    if let Some(problem) = problem_with(&shop.home, &worktree, &before, &json!({"files": files, "command": command}), stop)? {
         return Err(format!("its tests cannot be kept: {problem}"));
     }
     let mut log: Vec<Value> = array(&task, "log").iter().filter(|l| !l.as_str().unwrap_or("").starts_with("stopped: ")).cloned().collect();
@@ -178,6 +178,7 @@ fn land(shop: &Shop, call: Call) -> Res<Option<Value>> {
     let command = texts(&task["tests"], "command");
     let id = s(card, "id");
     let merge = Merge {
+        home: &shop.home,
         repo: &shop.repo,
         branch: &shop.branch,
         dir: &shop.home.join("work/merge"),

@@ -4,8 +4,8 @@ version = 4
 
 [[package]]
 name = "agent-neuron-engine-rs"
-version = "0.24.0"
-source = "git+https://github.com/overfocus/agent-neuron?rev=b0992bead07bd2ffed0e4717307f973cb0884754#b0992bead07bd2ffed0e4717307f973cb0884754"
+version = "0.26.0"
+source = "git+https://github.com/overfocus/agent-neuron?rev=ff8075898ff44522508f845d936e3c107215d1fd#ff8075898ff44522508f845d936e3c107215d1fd"
 
 [[package]]
 name = "agent-neuron-workshop"

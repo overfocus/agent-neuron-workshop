@@ -5,6 +5,7 @@ pub mod board;
 pub mod build;
 pub mod demo;
 pub mod github;
+pub mod hold;
 pub mod home;
 pub mod http;
 pub mod live;

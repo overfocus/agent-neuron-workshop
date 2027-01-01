@@ -11,6 +11,7 @@ From an idea to merged code, as one agent-neuron network. Read [README.md](READM
   what a file holds.
 - `scripts/release.sh` builds the downloads for Mac and Linux on a Mac, and `--draft` puts them on GitHub as a draft. Only a person publishes it. Raise the version
   in `Cargo.toml` first. It refuses a program that names the home folder of whoever built it.
+- **The project's tests are run through `test` in `src/hold.rs` and nowhere else.** `tests.json` is a person's: never read it from the project, and never write it for them.
 - `src/look.rs` opens the pages. It only looks, and no agent gets the browser: keep it so.
 - The project branch moves only through `src/merge.rs`, which tests what came out of the merge first.
 - **The build and the review are ports** of agent-neuron-factory (`src/build.rs`, `src/lock.rs`, `prompts/`) and agent-neuron-pr (`src/review.rs`), which are still Node programs of their own. A fix here may be needed there too, and the other way round: say so.

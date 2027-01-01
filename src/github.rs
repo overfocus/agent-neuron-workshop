@@ -496,6 +496,7 @@ impl GitHub {
         }
         let tip = self.git(&["rev-parse", &self.ours()])?;
         let merge = Merge {
+            home: &self.home,
             repo: &self.repo,
             branch: &self.branch,
             dir: &self.home.join("work/latest"),

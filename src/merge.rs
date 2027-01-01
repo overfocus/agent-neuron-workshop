@@ -1,11 +1,14 @@
 //! The only way the project branch moves: something is merged in a folder of its own, the tests run on what came out, and only
 //! then the branch goes there. For a finished card, and for what is new on GitHub.
+use crate::hold;
 use crate::lock::install;
 use crate::project::test_command;
-use crate::util::{RUN_MS, Res, Stop, git, run};
+use crate::util::{Res, Stop, git};
 use std::path::Path;
 
 pub struct Merge<'a> {
+    /// Our folder for the project.
+    pub home: &'a Path,
     pub repo: &'a Path,
     pub branch: &'a str,
     pub dir: &'a Path,
@@ -41,11 +44,13 @@ fn tested(m: &Merge, stop: &Stop) -> Res<Result<String, String>> {
         let files = git(m.dir, &["diff", "--name-only", "--diff-filter=U"])?.replace('\n', ", ");
         return Ok(Err(format!("It no longer fits the project branch: {}.", if files.is_empty() { e } else { files })));
     }
+    // Before anything of the project runs here: what is tested is what the branch goes to.
+    let merged = git(m.dir, &["rev-parse", "HEAD"])?;
     if let Err(why) = install(m.dir, stop) {
         return Ok(Err(format!("The merged code could not be tested: {why}")));
     }
     for command in m.command.clone().into_iter().chain(test_command(m.dir, "HEAD")?) {
-        let r = run(m.dir, &command, RUN_MS, stop)?;
+        let r = hold::test(m.home, m.dir, &command, stop)?.ran;
         if !r.ok {
             return Ok(Err(format!("The tests fail on the merged code: {}", r.why)));
         }
@@ -53,7 +58,6 @@ fn tested(m: &Merge, stop: &Stop) -> Res<Result<String, String>> {
     if stop.is() {
         return Ok(Err("It was stopped.".into()));
     }
-    let merged = git(m.dir, &["rev-parse", "HEAD"])?;
     // Refused if somebody moved it meanwhile.
     git(m.repo, &["update-ref", "-m", &format!("workshop: {}", m.note), &format!("refs/heads/{}", m.branch), &merged, m.tip])?;
     Ok(Ok(merged))

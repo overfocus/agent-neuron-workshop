@@ -109,13 +109,14 @@ fn stay(folder: &Path, g: &Given) -> Res<()> {
     let before = w.spent(None);
     let hub = w.github.get().map(|h| format!(" Issues of {} that you label \"{}\" come in as cards.", h.slug, workshop::github::LABEL)).unwrap_or_default();
     println!(
-        "\nThe workshop on {}: {}\n\n{} Finished cards go into the branch \"{}\".{hub}\n{}.{}\n",
+        "\nThe workshop on {}: {}\n\n{} Finished cards go into the branch \"{}\".{hub}\n{}.{}\n{}\n",
         w.repo.display(),
         p.page.url,
         if p.again { "It goes on where it was closed." } else { "This is its first time here." },
         w.branch,
         if money > 0.0 { format!("Agents may spend {} until you close it", dollars(money)) } else { "No agent that costs money is asked: add --limit <dollars> for that".into() },
-        if std::io::stdout().is_terminal() { " Ctrl-C closes it." } else { "" }
+        if std::io::stdout().is_terminal() { " Ctrl-C closes it." } else { "" },
+        workshop::hold::says(&p.home)?
     );
     on_stop();
     let project = w.repo.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();

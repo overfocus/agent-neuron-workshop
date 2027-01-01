@@ -1,8 +1,9 @@
 //! The test lock. One step writes the tests, another writes the code, and the one that writes the code may not touch what
 //! judges it. No model decides here. Locked are the files the tests step changed, every test the project already had, the npm
 //! script the command goes through, and `factory.json` with what it lists. Adding a test is allowed.
+use crate::hold;
 use crate::project::{FILE, project};
-use crate::util::{RUN_MS, Res, Stop, array, git, paths, run, s, texts};
+use crate::util::{Res, Stop, array, git, paths, run, s, texts};
 use regex::Regex;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -80,7 +81,7 @@ pub fn install(cwd: &Path, stop: &Stop) -> Res<()> {
 }
 
 /// Why the tests committed since `before` cannot be locked, or none. `said` is the step's { files, command }.
-pub fn problem_with(cwd: &Path, before: &str, said: &Value, stop: &Stop) -> Res<Option<String>> {
+pub fn problem_with(home: &Path, cwd: &Path, before: &str, said: &Value, stop: &Stop) -> Res<Option<String>> {
     let dirty = git(cwd, &["status", "--porcelain"])?;
     if !dirty.is_empty() {
         return Ok(Some(format!("These changes are not committed:\n{dirty}")));
@@ -108,11 +109,15 @@ pub fn problem_with(cwd: &Path, before: &str, said: &Value, stop: &Stop) -> Res<
         let must = own.map_or("npm test, npm run <script> or node <file>".into(), |o| format!("{}, with more words after it if you like", o.test.join(" ")));
         return Ok(Some(format!("`command` must be {must}, as a list of words. It was: {}", said["command"])));
     }
-    let r = run(cwd, &command, RUN_MS, stop)?;
+    let t = hold::test(home, cwd, &command, stop)?;
+    let r = t.ran;
     Ok(if r.late {
         Some(format!("The command did not run to its end. {}", r.why))
     } else if r.ok {
         Some(format!("The new tests pass before the code is written, so they prove nothing. {}", r.why))
+    } else if t.refused {
+        // Locked, they would fail whatever the builder does.
+        Some(format!("The tests seem to fail for what they may not touch, and not for the code that is missing. {}", r.why))
     } else {
         None
     })

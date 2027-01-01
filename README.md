@@ -130,7 +130,8 @@ So work that is sent back, or runs out of money, has only been seen with scripts
 - **Only Claude has built a real card.** Swapping is tested with made-up agents, and with Claude Code pointed at a made-up
   server. A small local model may well fail at the longer jobs.
 - **It looks at pages and doesn't use them.** Say how your app starts, and it takes pictures of the pages for the check and for you. It clicks and types nothing.
-- **The agents are not in a sandbox.** They are held to a list of tools, as in the factory.
+- **The agents are not in a sandbox.** They are held to a list of tools, as in the factory. The tests that the workshop itself runs are
+  held: they touch your project and no other file of yours, and reach no other computer. [What your tests may touch](docs/TESTS.md).
 - The page opens on this computer only.
 
 ## How it is made
