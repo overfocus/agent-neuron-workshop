@@ -9,7 +9,7 @@ source = "git+https://github.com/overfocus/agent-neuron?rev=ff8075898ff44522508f
 
 [[package]]
 name = "agent-neuron-workshop"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "agent-neuron-engine-rs",
  "agent-neuron-workshop-tui",
