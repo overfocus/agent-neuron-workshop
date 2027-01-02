@@ -3,6 +3,7 @@
 mod common;
 use common::*;
 use serde_json::{Value, json};
+use std::path::PathBuf;
 use std::process::Command;
 use workshop::http;
 use workshop::scripted::{repo_with, scripted, until};
@@ -377,4 +378,74 @@ fn what_you_keep_on_one_card_is_told_to_every_agent_of_the_next() {
     assert_eq!((&view["lessons"][0]["text"], &view["lessons"][0]["from"]), (&json!("Never print a currency sign"), &json!(id)));
     assert_eq!(act(json!({"do": "lesson", "to": "remove", "id": "l99"}))["ok"], false);
     page.close();
+}
+
+/// A notifier that keeps what it is told, a line each.
+fn keeper(dir: &Dir) -> PathBuf {
+    dir.put("notify/n.neuron.json", r#"{"version": "1.0", "run": ["sh", "-c", "tr -d '\\n' >> told; echo >> told"]}"#)
+}
+fn told(o: &Open, n: usize) -> Vec<Value> {
+    let all = || o.dir.read("notify/told").lines().map(|l| serde_json::from_str(l).unwrap()).collect::<Vec<Value>>();
+    until(10_000, || (all().len() >= n).then_some(())).unwrap_or_else(|| panic!("{} told: {}", all().len(), o.w.log()));
+    all()
+}
+#[test]
+fn a_notifier_of_your_own_is_told_that_a_card_waits_and_that_it_no_longer_does() {
+    let o = Open::with(|o, dir| o.notify = Some(keeper(dir)));
+    let id = o.start("Say what each person owes");
+    o.gets(&id, "Approve");
+    let n = &told(&o, 1)[0];
+    assert_eq!((&n["what"], &n["neuron"]), (&json!("asked"), &json!("approve")));
+    let project = o.repo.file_name().unwrap().to_str().unwrap();
+    assert_eq!(n["network"], format!("Workshop: {project}"));
+    assert!(n["until"].is_string());
+    // Whoever carries it can read it: so it does not say which card, nor where the page is.
+    let line = n.to_string();
+    assert!(!line.contains("each person") && !line.contains("token") && !line.contains("127.0.0.1"), "{line}");
+    o.press(&id, "land");
+    o.gets(&id, "Done");
+    let n = &told(&o, 2)[1];
+    assert_eq!((&n["what"], &n["status"]), (&json!("closed"), &json!("answered")));
+}
+#[test]
+fn a_notice_says_which_card_when_you_want_it_to() {
+    let o = Open::with(|o, dir| (o.notify, o.notify_text) = (Some(keeper(dir)), true));
+    let id = o.start("Say what each person owes");
+    o.gets(&id, "Approve");
+    let n = &told(&o, 1)[0];
+    assert_eq!(n["title"], format!("Say what each person owes ({id})"));
+    has(n["text"].as_str().unwrap(), "May this be merged");
+}
+#[test]
+fn a_notifier_that_fails_holds_nothing_up_and_one_that_cannot_be_used_is_said_at_once() {
+    let o = Open::with(|o, dir| o.notify = Some(dir.put("n.neuron.json", r#"{"version": "1.0", "run": ["sh", "-c", "exit 3"]}"#)));
+    let id = o.start("Say what each person owes");
+    o.gets(&id, "Approve");
+    until(10_000, || o.w.log().contains("notify failed:").then_some(())).unwrap();
+    o.press(&id, "land");
+    o.gets(&id, "Done");
+
+    let dir = Dir::new();
+    let (repo, claude) = scripted(&dir.0, 0.01).unwrap();
+    let bad = dir.put("n.neuron.json", r#"{"version": "1.0", "human": true}"#);
+    let why = Workshop::open(Options { repo, home: dir.at("home"), claude, notify: Some(bad), ..Options::default() }).err().unwrap();
+    has(&why, "a notifier is a run or an http neuron");
+}
+#[test]
+fn your_file_is_found_in_your_own_folder_and_quiet_leaves_it_alone() {
+    let dir = Dir::new();
+    let (repo, _) = scripted(&dir.0, 0.01).unwrap();
+    let run = |more: &[&str]| {
+        let out = Command::new(EXE).arg("open").arg(&repo).args(more).env("HOME", dir.at("me")).output().unwrap();
+        String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).into_owned()
+    };
+    let close = || Command::new(EXE).arg("close").arg(&repo).env("HOME", dir.at("me")).output().unwrap();
+    has(&run(&["--notify-text"]), "docs/NOTIFY.md");
+    dir.put("me/.agent-neuron-workshop/notify.neuron.json", r#"{"version": "1.0", "run": ["cat"]}"#);
+    let said = run(&["--notify-text"]);
+    close();
+    has(&said, "You are told through");
+    let said = run(&["--quiet"]);
+    close();
+    assert!(said.contains("It runs by itself") && !said.contains("You are told through"), "{said}");
 }

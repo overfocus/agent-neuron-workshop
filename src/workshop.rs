@@ -34,37 +34,54 @@ pub struct Options {
     pub total: Option<f64>,
     /// The file with agents of yours.
     pub agents: PathBuf,
+    /// The neuron file that is told when the run asks you something (docs/NOTIFY.md).
+    pub notify: Option<PathBuf>,
+    /// A notice says which card it is about and what is asked.
+    pub notify_text: bool,
 }
 impl Default for Options {
     fn default() -> Options {
-        Options { repo: ".".into(), home: PathBuf::new(), branch: "workshop".into(), claude: vec![], tries: 3, limit: 3.0, total: None, agents: models::agents_file() }
+        Options {
+            repo: ".".into(),
+            home: PathBuf::new(),
+            branch: "workshop".into(),
+            claude: vec![],
+            tries: 3,
+            limit: 3.0,
+            total: None,
+            agents: models::agents_file(),
+            notify: None,
+            notify_text: false,
+        }
     }
 }
 
-/// The network files of a run, with this program as every neuron. The answer is the one that holds the others.
-fn networks(home: &Path) -> Res<PathBuf> {
+/// The network files of a run, with this program as every neuron. The answer is the one that holds the others. It is named
+/// after the project too, so that a notice says which workshop it is from.
+fn networks(home: &Path, project: &str) -> Res<PathBuf> {
     let me = json!(exe()).to_string();
+    let called = json!(format!("Workshop: {project}").chars().take(64).collect::<String>()).to_string();
     let files = [
         ("build.network.json", include_str!("../network/build.network.json")),
         ("review.network.json", include_str!("../network/review.network.json")),
         ("workshop.network.json", include_str!("../network/workshop.network.json")),
     ];
     for (name, text) in files {
-        fs::write(home.join(name), text.replace("\"WORKSHOP_EXE\"", &me)).map_err(|e| format!("{name}: {e}"))?;
+        fs::write(home.join(name), text.replace("\"WORKSHOP_EXE\"", &me).replace("\"name\": \"workshop\"", &format!("\"name\": {called}"))).map_err(|e| format!("{name}: {e}"))?;
     }
     Ok(home.join("workshop.network.json"))
 }
 
-/// `neuron-workshop engine <network> <stream> <inner stream>`: the agent-neuron engine, which is part of this program. What
+/// `neuron-workshop engine <network> <stream> <inner stream> [<notifier> [text]]`: the agent-neuron engine, which is part of this program. What
 /// comes on standard input is a signal a line, and the run ends with it.
-pub fn engine(network: &str, stream: &str, inside: &str) -> Res<()> {
+pub fn engine(network: &str, stream: &str, inside: &str, notify: &str, text: bool) -> Res<()> {
     host::install_signal_teardown();
     let outer = trace::Stream::open(stream)?;
     let inner = trace::Stream::open_gz_as(inside, "the inspection stream")?;
     let (o, i) = (outer.clone(), inner.clone());
     let opts = run::RunOpts {
-        notify: None,
-        notify_text: false,
+        notify: (!notify.is_empty()).then(|| notify.to_string()),
+        notify_text: text,
         inputs: run::LIVE.into(),
         ping_every: 10_000,
         grants: None,
@@ -142,9 +159,12 @@ impl Workshop {
             let _ = fs::remove_file(f);
         }
         let shop = Shop { repo: repo.clone(), home: home.clone(), branch: o.branch.clone(), tries: o.tries, limit: o.limit, claude: o.claude, total: o.total, agents: o.agents.clone() };
+        let name = repo.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let mut child = Command::new(exe())
             .arg("engine")
-            .args([&networks(&home)?, &stream, &inside])
+            .args([&networks(&home, &name)?, &stream, &inside])
+            .args(&o.notify)
+            .args((o.notify.is_some() && o.notify_text).then_some("text"))
             .current_dir(&home)
             .env("WORKSHOP", shop.to_json().to_string())
             .stdin(Stdio::piped())
@@ -163,6 +183,9 @@ impl Workshop {
                 if let Some(url) = l.strip_prefix("desk: ") {
                     let _ = send.send(url.trim().to_string());
                     continue;
+                }
+                if l.starts_with("notify failed:") {
+                    eprintln!("{l}"); // you were not told, so it is said where you can find it
                 }
                 let mut log = kept.lock().unwrap();
                 *log += &format!("{l}\n");

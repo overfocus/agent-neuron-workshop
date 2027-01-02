@@ -65,7 +65,8 @@ neuron-workshop open ~/code/my-project --limit 3 --github --page
   task list becomes the card's checks. You start it, as any card.
 - **You see what is being done.** The page shows the step, how long it takes and what the agent does at the moment. "Details" on a card
   has all it did before. What was spent and what is only set aside for a running call are told apart.
-- **It tells you when it needs you.** On a Mac a notification says so, also when the page is not in sight. `--quiet` turns that off.
+- **It tells you when it needs you.** On a Mac a notification says so, also when the page is not in sight. To be told elsewhere, such as on
+  your phone or in a chat, [add a notifier of your own](docs/NOTIFY.md). `--quiet` turns it off.
 - **A merge that failed can be tried again** with one press, without another review: a slow computer can fail a test that is fine.
 - **The cards of one plan wait for each other**, so none is built without what it needs. "Start it anyway" lets one go first. An agent's
   suggestion waits until you say how to tell that it is done.

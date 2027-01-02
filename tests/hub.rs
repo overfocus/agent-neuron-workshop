@@ -27,7 +27,7 @@ impl Site {
         let (repo, claude) = scripted(&dir.0, 0.01).unwrap();
         g(&repo, "remote add origin git@github.com:example/bill.git");
         g(&repo, "push -q origin main");
-        let ask = Ask { folder: repo.clone(), claude, dollars: 0.0, branch: None, github: None, projects: dir.at("projects"), agents: dir.at("agents.json") };
+        let ask = Ask { folder: repo.clone(), claude, dollars: 0.0, branch: None, github: None, notify: None, notify_text: false, projects: dir.at("projects"), agents: dir.at("agents.json") };
         Site { hub, ask, repo, open: vec![], dir }
     }
     fn open(&mut self, more: impl FnOnce(&mut Ask)) -> Result<Project, String> {
