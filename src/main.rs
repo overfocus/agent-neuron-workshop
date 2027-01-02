@@ -32,7 +32,8 @@ const USAGE: &str = "neuron-workshop: from an idea to merged code, with your yes
   --branch <name>   where finished cards go, chosen the first time (default: workshop)
   --github          take in GitHub issues that you label \"workshop\", and let you publish. Remembered; --no-github forgets it
   --page            open the page too (macOS)
-  --quiet           no notifications (macOS)
+  --quiet           no notifications
+  --notify-text     your own notifier is told which card it is about, and what is asked (docs/NOTIFY.md)
   --stay            run in this terminal until Ctrl-C";
 
 fn fail(why: impl std::fmt::Display) -> ! {
@@ -63,6 +64,7 @@ struct Given {
     yes: bool,
     headless: bool,
     quiet: bool,
+    notify_text: bool,
 }
 fn given(args: Vec<String>) -> Res<Given> {
     let mut g = Given::default();
@@ -85,6 +87,7 @@ fn given(args: Vec<String>) -> Res<Given> {
             "--yes" => g.yes = true,
             "--headless" => g.headless = true,
             "--quiet" => g.quiet = true,
+            "--notify-text" => g.notify_text = true,
             f if f.starts_with('-') => return Err(format!("there is no option {f}")),
             _ => g.words.push(flag),
         }
@@ -104,12 +107,28 @@ impl Given {
 fn stay(folder: &Path, g: &Given) -> Res<()> {
     let money = g.dollars()?;
     let claude = on_path("claude").map_or("claude".into(), |p| p.to_string_lossy().into_owned());
-    let p = open_project(Open { folder: folder.into(), claude: vec![claude], dollars: money, branch: g.branch.clone(), github: g.github, projects: projects(), agents: models::agents_file() })?;
+    let mine = notify::file().filter(|_| !g.quiet);
+    if g.notify_text && mine.is_none() {
+        return Err("--notify-text is for a notifier of your own: docs/NOTIFY.md says how to add one".into());
+    }
+    let asks = mine.is_none();
+    let told = mine.as_ref().map(|f| format!("You are told through {}.\n", f.display())).unwrap_or_default();
+    let p = open_project(Open {
+        notify: mine,
+        notify_text: g.notify_text,
+        folder: folder.into(),
+        claude: vec![claude],
+        dollars: money,
+        branch: g.branch.clone(),
+        github: g.github,
+        projects: projects(),
+        agents: models::agents_file(),
+    })?;
     let w = p.w.clone();
     let before = w.spent(None);
     let hub = w.github.get().map(|h| format!(" Issues of {} that you label \"{}\" come in as cards.", h.slug, workshop::github::LABEL)).unwrap_or_default();
     println!(
-        "\nThe workshop on {}: {}\n\n{} Finished cards go into the branch \"{}\".{hub}\n{}.{}\n{}\n",
+        "\nThe workshop on {}: {}\n\n{} Finished cards go into the branch \"{}\".{hub}\n{}.{}\n{told}{}\n",
         w.repo.display(),
         p.page.url,
         if p.again { "It goes on where it was closed." } else { "This is its first time here." },
@@ -126,7 +145,7 @@ fn stay(folder: &Path, g: &Given) -> Res<()> {
         sleep(50);
         if !g.quiet && looked.elapsed().as_millis() >= 1000 {
             looked = std::time::Instant::now();
-            for n in notices.fresh(&w.state()) {
+            for n in notices.fresh(&w.state(), asks) {
                 notify::show(&project, &n);
             }
         }
@@ -157,8 +176,10 @@ fn open(folder: &Path, g: &Given) -> Res<()> {
     if let Some(on) = g.github {
         c.arg(if on { "--github" } else { "--no-github" });
     }
-    if g.quiet {
-        c.arg("--quiet");
+    for (flag, on) in [("--quiet", g.quiet), ("--notify-text", g.notify_text)] {
+        if on {
+            c.arg(flag);
+        }
     }
     // A process of its own, in a session of its own: closing the terminal, or whatever else started this, does not end it.
     unsafe {
@@ -319,7 +340,7 @@ fn main() {
     // What the workshop starts of itself.
     let rest = |n: usize| args.get(n).cloned().unwrap_or_default();
     let own = match args.first().map(String::as_str) {
-        Some("engine") => Some(run::engine(&rest(1), &rest(2), &rest(3))),
+        Some("engine") => Some(run::engine(&rest(1), &rest(2), &rest(3), &rest(4), rest(5) == "text")),
         Some("neuron") => Some(neurons::neuron(&args[1..])),
         Some("scripted") => Some(scripted::claude(&args[1..])),
         Some("read-only") => exit(agent::guard(&rest(1))),

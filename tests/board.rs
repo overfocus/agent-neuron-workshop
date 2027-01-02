@@ -356,17 +356,20 @@ fn a_person_is_told_once_of_each_question() {
     let mut told = workshop::notify::Notices::default();
     let mut state = json!({"cards": {"c1": {"id": "c1", "title": "One", "column": "Building", "turn": 1}}, "ideas": {"i2": {"id": "i2", "title": "Two", "column": "Asking", "turn": 1}}});
     let line = |a: &str, b: &str| (a.to_string(), b.to_string());
-    assert_eq!(told.fresh(&state), [line("Has a question for you", "Two (i2)")]);
+    assert_eq!(told.fresh(&state, true), [line("Has a question for you", "Two (i2)")]);
     state["cards"]["c1"]["column"] = json!("Approve");
-    assert_eq!(told.fresh(&state), [line("Ready for your yes", "One (c1)")]);
-    assert!(told.fresh(&state).is_empty());
+    assert_eq!(told.fresh(&state, true), [line("Ready for your yes", "One (c1)")]);
+    assert!(told.fresh(&state, true).is_empty());
     state["cards"]["c1"]["turn"] = json!(4);
-    assert_eq!(told.fresh(&state).len(), 1);
+    assert_eq!(told.fresh(&state, true).len(), 1);
     // Of checks that failed, once, also when the card goes back to the backlog.
     state["cards"]["c3"] = json!({"id": "c3", "title": "Three", "column": "Backlog", "turn": 0, "ci": "abc"});
-    assert_eq!(told.fresh(&state), [line("Checks failed on GitHub", "Three (c3)")]);
+    assert_eq!(told.fresh(&state, true), [line("Checks failed on GitHub", "Three (c3)")]);
     state["cards"]["c3"]["turn"] = json!(2);
-    assert!(told.fresh(&state).is_empty());
+    assert!(told.fresh(&state, true).is_empty());
+    // With a file of your own the engine tells you of the questions, and only the checks are left.
+    let mut told = workshop::notify::Notices::default();
+    assert_eq!(told.fresh(&state, false), [line("Checks failed on GitHub", "Three (c3)")]);
 }
 
 // -- What every card is held to (docs/MEMORY.md) --------------------------------------------------------------------------

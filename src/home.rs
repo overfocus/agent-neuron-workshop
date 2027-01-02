@@ -70,6 +70,9 @@ pub struct Open {
     pub github: Option<bool>,
     pub projects: PathBuf,
     pub agents: PathBuf,
+    /// What tells you that the run asks you something, and whether it may say what.
+    pub notify: Option<PathBuf>,
+    pub notify_text: bool,
 }
 pub struct Project {
     pub w: Arc<Workshop>,
@@ -105,7 +108,8 @@ pub fn open_project(o: Open) -> Res<Project> {
     // `open.json` says where an open workshop is, for a program that wants to use it. It holds the page's token.
     let open = home.join("open.json");
     let total = Some(spent(&home, None) + o.dollars);
-    let w = Workshop::open(Options { repo, home: home.clone(), branch: branch.clone(), claude: o.claude, total, agents: o.agents, ..Options::default() })?;
+    let w =
+        Workshop::open(Options { repo, home: home.clone(), branch: branch.clone(), claude: o.claude, total, agents: o.agents, notify: o.notify, notify_text: o.notify_text, ..Options::default() })?;
     let ready = || -> Res<Arc<Page>> {
         if github {
             let hub = connect(&w).map_err(|e| format!("{e}. To open it without GitHub, add --no-github"))?;
